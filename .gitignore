@@ -1,0 +1,13 @@
+# 本地签名 / 构建产物（不要提交）
+/keys/
+/build/
+/.toolchain/
+
+# Node 依赖
+/node_modules/
+
+# 签名文件 / 本地配置
+*.jks
+*.keystore
+.env
+.env.*

@@ -1,0 +1,106 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模拟教务系统（调试）</title>
+<style>
+  body { margin: 0; font-family: sans-serif; background: #f2f4f8; color: #333; }
+  .card { margin: 20px; background: #fff; border-radius: 14px; padding: 20px; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
+  h1 { font-size: 18px; margin: 0 0 10px; }
+  p { font-size: 13px; color: #666; line-height: 1.7; }
+  .tag { display: inline-block; background: #eef3ff; color: #4f7cf7; border-radius: 999px; padding: 2px 10px; font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>模拟教务系统（调试模式）</h1>
+  <p>该页面用于在没有学号时会话的情况下验证导入全流程：点击右上角「开始导入」后会使用内置样例数据走完整个解析与导入确认流程。</p>
+  <span class="tag">Mock EAMS · 东北大学秦皇岛分校格式</span>
+</div>
+<script>
+(function () {
+  function repeat(ch, n) { return new Array(n + 1).join(ch); }
+
+  var weeksFull = "0" + repeat("1", 16) + "0000";
+  var weeksHalf = "0" + repeat("1", 8);
+
+  var entryHtml = [
+    '<html><head><meta charset="utf-8"></head><body>',
+    '<form name="courseTableForm">',
+    '<script>form = document.courseTableForm; bg.form.addInput(form,"ids","2023123456");</' + 'script>',
+    '<select id="semesterBar1Semester" name="semesterBar1Semester">',
+    '<option value="41" selected="selected">2026-2027 秋季学期</option>',
+    '<option value="42">2026-2027 春季学期</option>',
+    '</select>',
+    '</form></body></html>'
+  ].join("");
+
+  var semesterJson = JSON.stringify({
+    semesters: {
+      "2026-2027": [
+        { id: 41, name: "秋季学期", schoolYear: "2026-2027" },
+        { id: 42, name: "春季学期", schoolYear: "2026-2027" }
+      ],
+      "2025-2026": [
+        { id: 39, name: "秋季学期", schoolYear: "2025-2026" }
+      ]
+    }
+  });
+
+  var courseTableHtml = [
+    '<html><head><meta charset="utf-8"></head><body>',
+    '<script>',
+    'var unitCount = 10;',
+    'var actTeachers = new Array();',
+    'actTeachers[0] = {"id":1,"name":"王强"};',
+    'actTeachers[1] = new Object();',
+    'actTeachers[1].name = "李强";',
+    'activity = new TaskActivity("261001",actTeachers[0].name,"(2026-2027-1)-B0101-01","高等数学(01)","(2026-2027-1)-B0101-01","工学馆201",' + JSON.stringify(weeksFull) + ',null,null,null,null,null);',
+    'index = 0*unitCount+0;',
+    'index = 0*unitCount+1;',
+    'activity = new TaskActivity("261002","李敏","(2026-2027-1)-B0202-01","大学英语","(2026-2027-1)-B0202-01","南教305",' + JSON.stringify(weeksFull) + ',null,null,null,null,null);',
+    'index = 2*unitCount+2;',
+    'index = 2*unitCount+3;',
+    'activity = new TaskActivity("261003","张伟","(2026-2027-1)-B0303-01","数据结构(B0303-01)","(2026-2027-1)-B0303-01","计算中心402",' + JSON.stringify(weeksFull) + ',null,null,null,null,null);',
+    'index = 1*unitCount+4;',
+    'index = 1*unitCount+5;',
+    'activity = new TaskActivity("261004","赵芳","(2026-2027-1)-B0404-01","大学物理实验","(2026-2027-1)-B0404-01","实验楼B208",' + JSON.stringify(weeksHalf) + ',null,null,null,null,null);',
+    'index = 3*unitCount+8;',
+    'index = 3*unitCount+9;',
+    'activity = new TaskActivity("261005","刘洋","(2026-2027-1)-B0505-01","体育","(2026-2027-1)-B0505-01","体育场",' + JSON.stringify(weeksFull) + ',null,null,null,null,null);',
+    'index = 4*unitCount+8;',
+    'index = 4*unitCount+9;',
+    'activity = new TaskActivity("261006","孙丽","(2026-2027-1)-B0606-01","思想道德与法治（01）","(2026-2027-1)-B0606-01","南教201",' + JSON.stringify(weeksFull) + ',null,null,null,null,null);',
+    'index = 0*unitCount+8;',
+    'index = 0*unitCount+9;',
+    'activity = new TaskActivity("261007","陈涛","(2026-2027-1)-B0707-01","大学计算机基础","(2026-2027-1)-B0707-01","计算中心305",' + JSON.stringify(weeksHalf) + ',null,null,null,null,null);',
+    'index = 5*unitCount+2;',
+    'index = 5*unitCount+3;',
+    'activity = new TaskActivity("261008",actTeachers[1].name,"(2026-2027-1)-B0808-01","体育","(2026-2027-1)-B0808-01","体育馆副馆",' + JSON.stringify(weeksFull) + ',null,null,null,null,null);',
+    'index = 5*unitCount+4;',
+    'index = 5*unitCount+5;',
+    '</' + 'script></body></html>'
+  ].join("\n");
+
+  window.fetch = function (url) {
+    url = String(url);
+    var text = "mock";
+    if (url.indexOf("dataQuery.action") >= 0) {
+      text = semesterJson;
+    } else if (url.indexOf("courseTableForStd!courseTable.action") >= 0) {
+      text = courseTableHtml;
+    } else if (url.indexOf("courseTableForStd.action") >= 0) {
+      text = entryHtml;
+    }
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      url: url,
+      text: function () { return Promise.resolve(text); }
+    });
+  };
+})();
+</script>
+</body>
+</html>

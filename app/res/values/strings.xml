@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">小猫课程表</string>
+    <string name="import_title">登录教务系统</string>
+    <string name="import_action">开始导入</string>
+</resources>
