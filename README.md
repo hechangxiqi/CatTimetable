@@ -82,7 +82,7 @@
 
 到 [Releases](https://github.com/hechangxiqi/CatTimetable/releases) 下载最新版：
 
-- `CourseTimetable-1.0.0.apk`（versionName 1.0.0 / versionCode 183）
+- `CourseTimetable-1.0.1.apk`（versionName 1.0.1 / versionCode 184）
 - 需要 **Android 6.0（API 23）及以上**
 - 安装时如系统提示，请允许「安装未知来源应用」
 - 首次启动会自带几门示例课程，可在「我的 → 学期设置」里改开学日期 / 周数，或直接删掉
@@ -114,6 +114,19 @@
 | `POST_NOTIFICATIONS` | Android 13+：同步失败等通知（可选） |
 
 更详细的说明见 [docs/PRIVACY.md](docs/PRIVACY.md)。
+
+## 反馈与建议
+
+遇到 bug、有功能建议，或者想和其他同学交流怎么用？
+
+- **GitHub Issues**：[报 Bug](https://github.com/hechangxiqi/CatTimetable/issues/new?template=bug_report.yml) · [提功能建议](https://github.com/hechangxiqi/CatTimetable/issues/new?template=feature_request.yml)
+- **GitHub Discussions**：https://github.com/hechangxiqi/CatTimetable/discussions
+- **QQ 群**：**1108707735**（在 QQ 里搜索群号加群）
+
+App 内入口：**我的 → 关于 → 反馈与建议**（里面有「复制诊断信息」按钮，贴到反馈里就行）。
+更多说明见 [docs/FEEDBACK.md](docs/FEEDBACK.md)。
+
+<img src="docs/screenshots/07-about-feedback.jpg" alt="关于页的反馈与建议" width="260">
 
 ## 技术栈
 
@@ -185,6 +198,9 @@ npm test
 ## 更新日志
 
 完整历史见 [CHANGELOG.md](CHANGELOG.md)。
+
+**v1.0.1（2026-12-21）**
+- 关于页新增「反馈与建议」：GitHub Issues / GitHub Discussions / QQ 群 1108707735 / 一键复制诊断信息
 
 **v1.0.0（2026-12-21）**
 - 正式版 1.0.0 发布

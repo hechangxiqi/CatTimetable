@@ -253,7 +253,39 @@ public class MainActivity extends android.app.Activity {
 
         @JavascriptInterface
         public String getVersion() {
-            return "1.0.0";
+            return "1.0.1";
+        }
+
+        @JavascriptInterface
+        public void openUrl(final String url) {
+            if (url == null || url.trim().isEmpty()) { return; }
+            runOnUiThread(() -> {
+                try {
+                    Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()));
+                    startActivity(it);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "没有可打开链接的应用", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getDeviceInfo() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("manufacturer", String.valueOf(Build.MANUFACTURER));
+                o.put("brand", String.valueOf(Build.BRAND));
+                o.put("model", String.valueOf(Build.MODEL));
+                o.put("device", String.valueOf(Build.DEVICE));
+                o.put("release", String.valueOf(Build.VERSION.RELEASE));
+                o.put("sdkInt", Build.VERSION.SDK_INT);
+                String ua = "";
+                try { ua = WebSettings.getDefaultUserAgent(MainActivity.this); } catch (Exception e2) { }
+                o.put("webview", ua);
+                return o.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
         }
 
         @JavascriptInterface

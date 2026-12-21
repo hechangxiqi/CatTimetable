@@ -2,6 +2,9 @@
 
 欢迎提 Issue / PR，尤其是：新的树维 EAMS 学校适配、其它高校教务系统解析器、UI 细节改进。
 
+反馈渠道：GitHub Issues（[报 Bug](https://github.com/hechangxiqi/CatTimetable/issues/new?template=bug_report.yml) / [提建议](https://github.com/hechangxiqi/CatTimetable/issues/new?template=feature_request.yml)）、
+[Discussions](https://github.com/hechangxiqi/CatTimetable/discussions)、QQ 群 1108707735。详见 [docs/FEEDBACK.md](docs/FEEDBACK.md)。
+
 ## 本地跑起来
 
 1. 前端资源全部在 `app/assets/`（原生 HTML/CSS/JS，不需要打包工具）。

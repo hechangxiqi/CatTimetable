@@ -1,0 +1,42 @@
+name: 💡 功能建议
+description: 想要什么新功能 / 哪里还能更好用
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        谢谢你的点子！请尽量说清楚"想解决什么问题"，而不是只说要加什么按钮。
+        想聊天 / 提问也可以去 [Discussions](https://github.com/hechangxiqi/CatTimetable/discussions) 或 QQ 群 **1108707735**。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解决的问题
+      description: 现在哪里不方便？
+      placeholder: 例如：每次换学期都要手动改周数 …
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你的建议
+      description: 你希望它怎么工作？（有方案就写，不一定非要完整）
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 其他补充
+      description: 截图 / 参考 / 随手画的草图都可以
+    validations:
+      required: false
+
+  - type: input
+    id: app-version
+    attributes:
+      label: App 版本
+      placeholder: 例如 v1.0.1（versionCode 184）
+    validations:
+      required: false

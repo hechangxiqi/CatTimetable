@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 💬 GitHub Discussions · 讨论区
+    url: https://github.com/hechangxiqi/CatTimetable/discussions
+    about: 使用交流、提问、分享技巧
+  - name: 🐧 QQ 群 1108707735 · 反馈渠道说明
+    url: https://github.com/hechangxiqi/CatTimetable/blob/main/docs/FEEDBACK.md
+    about: 看 docs/FEEDBACK.md 里的 QQ 群加群方式

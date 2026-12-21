@@ -3082,8 +3082,8 @@
       '<div class="me-row-sub" id="calSub">' + (calOn ? "已开启 · 每周一 01:00 自动写入系统日历" : "已关闭 · 每周一 01:00 自动写入系统日历") + "</div></div>" +
       '<button class="switch' + (calOn ? " on" : "") + '" id="calSwitch" aria-label="每周一凌晨自动同步日历"></button></div>';
     html += rowItem("info", "备份与恢复", "导出完整数据 / 粘贴 JSON 恢复课程与学期", "meRowBackup");
-      html += rowItem("info", "更新日志", "v1.0.0 · 正式版 / 开源发布", "meRowChangelog");
-      html += rowItem("info", "关于", "小猫课程表 v1.0.0 · 制作人：鹤唱曦凄", "meRowAbout");
+      html += rowItem("info", "更新日志", "v1.0.1 · 新增反馈与建议入口", "meRowChangelog");
+      html += rowItem("info", "关于", "小猫课程表 v1.0.1 · 制作人：鹤唱曦凄", "meRowAbout");
     html += "</div>";
 
     var modeNote = S.settings.vacationMode ? "假期模式已开启" : (S.settings.focusMode ? "专注模式已开启" : "");
@@ -5707,6 +5707,9 @@
   // ============ 更新日志 ============
   function openChangelog() {
     var LOG = [
+      { v: "v1.0.1", d: "2026-12-21", items: [
+        "关于页新增「反馈与建议」：GitHub Issues / GitHub Discussions / QQ 群 1108707735 / 复制诊断信息"
+      ] },
       { v: "v1.0.0", d: "2026-12-21", items: [
         "正式版 1.0.0 发布：东北大学秦皇岛分校教务登录页手机适配（viewport + 移动端样式）",
         "开源发布：GitHub · CatTimetable（MIT）"
@@ -6429,20 +6432,102 @@
     html += '<div class="about-hero">' +
       '<img class="about-logo" src="img/cat-avatar.png" alt="小猫课程表">' +
       '<div class="about-name">小猫课程表</div>' +
-      '<div class="about-ver">版本 1.0.0 · 正式版</div>' +
+      '<div class="about-ver">版本 1.0.1 · 正式版</div>' +
       "</div>";
     html += '<div class="about-card">' +
       '<div class="about-row"><span>制作人</span><b>鹤唱曦凄</b></div>' +
-      '<div class="about-row"><span>版本号</span><b>v1.0.0（versionCode 183）</b></div>' +
+      '<div class="about-row"><span>版本号</span><b>v1.0.1（versionCode 184）</b></div>' +
       '<div class="about-row"><span>数据存储</span><b>纯本地 · 无需联网</b></div>' +
       '<div class="about-row"><span>特色主题</span><b>3 套深度换肤</b></div>' +
       '<div class="about-row"><span>文件导入</span><b>HTML / CSV / XLSX</b></div>' +
       '<div class="about-row"><span>课表能力</span><b>周次 / 单双周 / 一屏展示</b></div>' +
       "</div>";
     html += '<div class="about-desc">小猫课程表——一款本地优先的课程表应用：支持从文件导入课表、周课表管理、作息时间自定义、深色模式与 3 套特色换肤。所有课表数据仅保存在本机。</div>';
+    html += '<div class="about-card fb-card">' +
+      '<div class="fb-title">反馈与建议</div>' +
+      '<div class="fb-sub">遇到 Bug 或有建议？欢迎通过下面任一渠道告诉我。反馈里请别写学号、密码等隐私。</div>' +
+      '<button type="button" class="fb-item" id="fbIssues"><span class="fb-txt"><b>GitHub Issues</b><small>报 Bug / 提功能建议（需要 GitHub 账号）</small></span><span class="fb-arrow">›</span></button>' +
+      '<button type="button" class="fb-item" id="fbDiscussions"><span class="fb-txt"><b>GitHub Discussions</b><small>使用交流 · 提问 · 经验分享</small></span><span class="fb-arrow">›</span></button>' +
+      '<button type="button" class="fb-item" id="fbQQ"><span class="fb-txt"><b>QQ 群 1108707735</b><small>点击复制群号，去 QQ 里搜索加群</small></span><span class="fb-arrow">⧉</span></button>' +
+      '<button type="button" class="fb-item" id="fbDiag"><span class="fb-txt"><b>复制诊断信息</b><small>版本 / 机型 / 系统 / WebView / 屏幕，贴进反馈里</small></span><span class="fb-arrow">⧉</span></button>' +
+      '</div>';
     html += '<div class="credit-text">制作人：鹤唱曦凄</div>';
     $("aboutBody").innerHTML = html;
     openSheet("sheet-about");
+    var fbIssues = $("fbIssues");
+    if (fbIssues) { fbIssues.addEventListener("click", function () { openExternalUrl("https://github.com/hechangxiqi/CatTimetable/issues/new/choose"); }); }
+    var fbDisc = $("fbDiscussions");
+    if (fbDisc) { fbDisc.addEventListener("click", function () { openExternalUrl("https://github.com/hechangxiqi/CatTimetable/discussions"); }); }
+    var fbQQ = $("fbQQ");
+    if (fbQQ) { fbQQ.addEventListener("click", function () { copyPlainText("1108707735", "群号已复制，去 QQ 里搜索加群"); }); }
+    var fbDiag = $("fbDiag");
+    if (fbDiag) { fbDiag.addEventListener("click", function () { copyPlainText(buildDiagnosticsText(), "诊断信息已复制，粘贴到反馈里即可"); }); }
+  }
+
+  // ============ 反馈相关 ============
+  function openExternalUrl(url) {
+    try {
+      if (window.AndroidApp && typeof window.AndroidApp.openUrl === "function") {
+        window.AndroidApp.openUrl(url);
+        return;
+      }
+    } catch (e) { }
+    try {
+      var w = window.open(url, "_blank");
+      if (!w) { location.href = url; }
+    } catch (e2) {
+      try { location.href = url; } catch (e3) { }
+    }
+  }
+
+  function copyPlainText(text, okMsg) {
+    var done = function () { try { toast(okMsg); } catch (e) { } };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () { copyPlainTextFallback(text, done); });
+        return;
+      }
+    } catch (e) { }
+    copyPlainTextFallback(text, done);
+  }
+
+  function copyPlainTextFallback(text, done) {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      if (ok) { done(); } else { try { toast("复制失败，请手动复制"); } catch (e) { } }
+    } catch (e) { try { toast("复制失败，请手动复制"); } catch (e2) { } }
+  }
+
+  function buildDiagnosticsText() {
+    var ver = "1.0.1";
+    try { if (window.AndroidApp && window.AndroidApp.getVersion) { ver = window.AndroidApp.getVersion(); } } catch (e) { }
+    var info = {};
+    try {
+      if (window.AndroidApp && typeof window.AndroidApp.getDeviceInfo === "function") {
+        info = JSON.parse(window.AndroidApp.getDeviceInfo() || "{}") || {};
+      }
+    } catch (e2) { info = {}; }
+    var ua = navigator.userAgent || "";
+    var lines = [];
+    lines.push("小猫课程表 " + ver);
+    if (info.model || info.manufacturer) {
+      lines.push("设备: " + [info.manufacturer, info.model].filter(Boolean).join(" ") + (info.release ? " · Android " + info.release + " (SDK " + info.sdkInt + ")" : ""));
+    } else {
+      lines.push("设备: " + ua);
+    }
+    if (info.webview) { lines.push("WebView: " + info.webview); }
+    lines.push("屏幕: " + window.innerWidth + "x" + window.innerHeight + " @ " + (window.devicePixelRatio || 1) + "x");
+    lines.push("系统: data-os=" + (document.documentElement.dataset.os || "android") + " · theme=" + (document.documentElement.dataset.theme || "") + " · skin=" + (document.documentElement.dataset.skin || ""));
+    lines.push("周次: 查看第 " + viewWeek + " 周 / 当前第 " + Store.currentWeek(S) + " 周");
+    lines.push("UA: " + ua);
+    return lines.join("\n");
   }
 
   // ============ 背景调整模式 ============
