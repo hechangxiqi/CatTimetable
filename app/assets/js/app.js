@@ -125,7 +125,7 @@
         name: name,
         teacher: teacher,
         location: location,
-        color: c.color || (Store.colorForName ? Store.colorForName(name, teacher) : "#4F7CF7"),
+        color: c.color || (Store.colorForName ? Store.colorForName(name) : "#4F7CF7"),
         colorAuto: c.colorAuto !== false,
         hasExam: c.hasExam === true,
         examDate: c.examDate || "",
@@ -1121,16 +1121,25 @@
     return lineMap[S.settings.lineHeightScale] || 1.22;
   }
 
-  function hashColor(name, teacher) {
+  function hashColor(name) {
     if (window.Store && typeof Store.colorForName === "function") {
-      return Store.colorForName(name, teacher);
+      return Store.colorForName(name);
     }
     return "#4F7CF7";
   }
 
+  function getAutoColor(name) {
+    if (window.Store && typeof Store.buildCourseColorMap === "function") {
+      var key = Store.colorNameKey(name);
+      var map = Store.buildCourseColorMap((S.courses || []).concat([{ name: name }]));
+      if (map[key]) { return map[key]; }
+    }
+    return hashColor(name);
+  }
+
   function getCourseColor(c) {
     if (!c) { return "#4F7CF7"; }
-    if (c.colorAuto) { return hashColor(c.name, c.teacher); }
+    if (c.colorAuto) { return getAutoColor(c.name); }
     return c.color || (window.Store ? Store.PALETTE[0] : "#4F7CF7");
   }
 
@@ -1166,6 +1175,30 @@
     if (slot === "morning") { return mixColor(base, "#FFFFFF", 0.06); }
     if (slot === "evening") { return mixColor(base, "#000000", 0.06); }
     return base;
+  }
+
+  function relativeLuminance(hex) {
+    var h = String(hex || "").replace("#", "");
+    if (!/^[0-9A-Fa-f]{6}$/.test(h)) { return 0; }
+    var rgb = [0, 2, 4].map(function (i) {
+      var v = parseInt(h.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  }
+
+  function contrastRatio(hexA, hexB) {
+    var a = relativeLuminance(hexA);
+    var b = relativeLuminance(hexB);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  }
+
+  // 浅色主题下 0.8 透明度的课程底色偏亮，白字大多只有 1.8–2.9:1。
+  // 用真实显示色与深色字/白字的对比度比较，浅底选深色字、深底保留白字。
+  function courseBlockNeedsInk(c) {
+    var opacity = S.settings.courseOpacity == null ? 0.8 : S.settings.courseOpacity;
+    var shown = mixColor(getCourseDisplayColor(c), "#FFFFFF", 1 - opacity);
+    return contrastRatio(shown, "#1B2430") > contrastRatio(shown, "#FFFFFF");
   }
 
   function examsOn(courses, dateStr) {
@@ -1428,7 +1461,8 @@
       var showLoc = S.settings.showLocation !== false && c.location && blockH >= 60;
       var showTeacher = S.settings.showTeacher !== false && c.teacher && blockH >= 78;
       var locClass = blockH >= 78 ? " two" : "";
-      return '<div class="g-course" data-id="' + esc(c.id) + '" style="grid-row:' +
+      var inkClass = courseBlockNeedsInk(c) ? " g-course-ink" : "";
+      return '<div class="g-course' + inkClass + '" data-id="' + esc(c.id) + '" style="grid-row:' +
         start + "/" + (end + 1) + ";grid-column:" + col + ";background:" + esc(hexToRgba(getCourseDisplayColor(c), S.settings.courseOpacity)) + ';">' +
         (c.hasExam && c.examDate ? '<span class="g-course-exam-dot"></span>' : "") +
         '<div class="g-course-name" style="-webkit-line-clamp:' + clampLines + ';">' + wrapDigits(c.name) + "</div>" +
@@ -2568,7 +2602,7 @@
     });
     html += "</div>";
     html += '<div class="form-row" style="margin-top:10px"><div class="form-group"><div class="form-label">自定义颜色</div>' +
-      '<input type="color" class="accent-custom" id="ceColorCustom" value="' + (sel.colorAuto ? hashColor(course ? course.name : "", course ? course.teacher : "") : sel.color) + '"></div>' +
+      '<input type="color" class="accent-custom" id="ceColorCustom" value="' + (sel.colorAuto ? getAutoColor(course ? course.name : "") : sel.color) + '"></div>' +
       '<div class="form-group" style="display:flex;align-items:flex-end"><label class="check-row"><input type="checkbox" id="ceColorAuto" ' + (sel.colorAuto ? "checked" : "") + '><span>按课程名自动配色</span></label></div></div>';
     html += '<div class="form-tip">勾选自动配色后会按课程名稳定分配颜色；手动选择预设或自定义颜色会关闭自动配色。</div>';
     html += "</div>";
@@ -2626,8 +2660,7 @@
       auto.checked = !!sel.colorAuto;
       custom.disabled = !!sel.colorAuto;
       var name = $("ceName") ? $("ceName").value.trim() : "";
-      var teacher = $("ceTeacher") ? $("ceTeacher").value.trim() : "";
-      custom.value = sel.colorAuto ? hashColor(name, teacher) : sel.color;
+      custom.value = sel.colorAuto ? getAutoColor(name) : sel.color;
       $("ceColors").querySelectorAll(".color-cell").forEach(function (c) {
         c.style.opacity = sel.colorAuto ? "0.35" : "1";
       });
@@ -3082,8 +3115,8 @@
       '<div class="me-row-sub" id="calSub">' + (calOn ? "已开启 · 每周一 01:00 自动写入系统日历" : "已关闭 · 每周一 01:00 自动写入系统日历") + "</div></div>" +
       '<button class="switch' + (calOn ? " on" : "") + '" id="calSwitch" aria-label="每周一凌晨自动同步日历"></button></div>';
     html += rowItem("info", "备份与恢复", "导出完整数据 / 粘贴 JSON 恢复课程与学期", "meRowBackup");
-      html += rowItem("info", "更新日志", "v1.0.1 · 新增反馈与建议入口", "meRowChangelog");
-      html += rowItem("info", "关于", "小猫课程表 v1.0.1 · 制作人：鹤唱曦凄", "meRowAbout");
+      html += rowItem("info", "更新日志", "v1.0.2 · 修复课程配色", "meRowChangelog");
+      html += rowItem("info", "关于", "小猫课程表 v1.0.2 · 制作人：鹤唱曦凄", "meRowAbout");
     html += "</div>";
 
     var modeNote = S.settings.vacationMode ? "假期模式已开启" : (S.settings.focusMode ? "专注模式已开启" : "");
@@ -5707,6 +5740,10 @@
   // ============ 更新日志 ============
   function openChangelog() {
     var LOG = [
+      { v: "v1.0.2", d: "2026-12-22", items: [
+        "修复课表配色：同名课程统一同色、不同课名自动避撞",
+        "旧数据一次性修复同名多色/撞色，浅色块改用高对比深色字"
+      ] },
       { v: "v1.0.1", d: "2026-12-21", items: [
         "关于页新增「反馈与建议」：GitHub Issues / GitHub Discussions / QQ 群 1108707735 / 复制诊断信息"
       ] },
@@ -6432,11 +6469,11 @@
     html += '<div class="about-hero">' +
       '<img class="about-logo" src="img/cat-avatar.png" alt="小猫课程表">' +
       '<div class="about-name">小猫课程表</div>' +
-      '<div class="about-ver">版本 1.0.1 · 正式版</div>' +
+      '<div class="about-ver">版本 1.0.2 · 正式版</div>' +
       "</div>";
     html += '<div class="about-card">' +
       '<div class="about-row"><span>制作人</span><b>鹤唱曦凄</b></div>' +
-      '<div class="about-row"><span>版本号</span><b>v1.0.1（versionCode 184）</b></div>' +
+      '<div class="about-row"><span>版本号</span><b>v1.0.2（versionCode 185）</b></div>' +
       '<div class="about-row"><span>数据存储</span><b>纯本地 · 无需联网</b></div>' +
       '<div class="about-row"><span>特色主题</span><b>3 套深度换肤</b></div>' +
       '<div class="about-row"><span>文件导入</span><b>HTML / CSV / XLSX</b></div>' +
@@ -6506,7 +6543,7 @@
   }
 
   function buildDiagnosticsText() {
-    var ver = "1.0.1";
+    var ver = "1.0.2";
     try { if (window.AndroidApp && window.AndroidApp.getVersion) { ver = window.AndroidApp.getVersion(); } } catch (e) { }
     var info = {};
     try {
@@ -6742,26 +6779,7 @@
   }
 
   function buildImportColorMap(courses) {
-    var groups = {};
-    var map = {};
-    courses.forEach(function (c) {
-      var name = String(c.name || "").trim();
-      var teacher = String(c.teacher || "").trim();
-      var key = name + "|" + teacher;
-      if (map[key]) { return; }
-      var base = Store.PALETTE.indexOf(Store.colorForName(name, teacher));
-      if (base < 0) { base = 0; }
-      if (!groups[name]) { groups[name] = []; }
-      var idx = base;
-      var guard = 0;
-      while (groups[name].indexOf(idx) >= 0 && guard < Store.PALETTE.length) {
-        idx = (idx + 1) % Store.PALETTE.length;
-        guard++;
-      }
-      groups[name].push(idx);
-      map[key] = Store.PALETTE[idx];
-    });
-    return map;
+    return Store.buildCourseColorMap(courses);
   }
 
   function openImportSheet(data) {
@@ -6771,7 +6789,7 @@
     });
     maxWeek = Math.min(30, Math.max(16, maxWeek));
     var suggestStart = guessSemesterStart(data.semesterName);
-    var colorMap = buildImportColorMap(data.courses);
+    var colorMap = buildImportColorMap(data.courses.concat(S.courses));
 
     var names = {};
     data.courses.forEach(function (c) { names[c.name] = true; });
@@ -6782,7 +6800,7 @@
 
     html += '<div class="section-title">课程预览</div><div class="import-list">';
     data.courses.slice(0, 80).forEach(function (c) {
-      var color = colorMap[String(c.name || "").trim() + "|" + String(c.teacher || "").trim()] || Store.colorForName(c.name, c.teacher);
+      var color = colorMap[Store.colorNameKey(c.name)] || Store.colorForName(c.name);
       html += '<div class="import-item"><span class="dot" style="background:' + color + ';"></span>' +
         '<span class="nm">' + esc(c.name) + "</span>" +
         '<span class="meta">' + dayName(c.day) + " 第" + c.start + "-" + c.end + "节<br>" + esc(weeksSummary(c.weeks)) + "</span></div>";
@@ -6829,13 +6847,13 @@
       var imported = data.courses.map(function (c) {
         var name = String(c.name || "").trim();
         var teacher = String(c.teacher || "");
-        var colorKey = name + "|" + String(teacher || "").trim();
+        var colorKey = Store.colorNameKey(name);
         return {
           id: Store.uid(),
           name: name,
           teacher: teacher,
           location: String(c.location || ""),
-          color: colorMap[colorKey] || Store.colorForName(name, teacher),
+          color: colorMap[colorKey] || Store.colorForName(name),
           day: c.day,
           start: Math.min(c.start, S.settings.periods.length),
           end: Math.min(c.end, S.settings.periods.length),

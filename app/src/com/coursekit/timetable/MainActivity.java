@@ -253,7 +253,7 @@ public class MainActivity extends android.app.Activity {
 
         @JavascriptInterface
         public String getVersion() {
-            return "1.0.1";
+            return "1.0.2";
         }
 
         @JavascriptInterface

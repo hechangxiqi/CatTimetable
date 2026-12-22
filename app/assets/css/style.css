@@ -582,6 +582,27 @@ html[data-skin="pixel"] { --tab-ico-stroke-active: 2.8; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* v1.0.2: light course blocks use ink text for readable contrast; dark theme keeps white. */
+.g-course.g-course-ink { color: #1B2430; text-shadow: none; }
+.g-course.g-course-ink .g-course-name,
+.g-course.g-course-ink .g-course-loc,
+.g-course.g-course-ink .g-course-teacher,
+.g-course.g-course-ink .loc-num {
+  color: #1B2430 !important;
+  -webkit-text-fill-color: #1B2430 !important;
+  text-shadow: none;
+}
+.g-course.g-course-ink .g-course-loc { border-top-color: rgba(27, 36, 48, 0.28); }
+html[data-theme="dark"] .g-course.g-course-ink { color: #fff; }
+html[data-theme="dark"] .g-course.g-course-ink .g-course-name,
+html[data-theme="dark"] .g-course.g-course-ink .g-course-loc,
+html[data-theme="dark"] .g-course.g-course-ink .g-course-teacher,
+html[data-theme="dark"] .g-course.g-course-ink .loc-num {
+  color: #fff !important;
+  -webkit-text-fill-color: #fff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+html[data-theme="dark"] .g-course.g-course-ink .g-course-loc { border-top-color: rgba(255, 255, 255, 0.4); }
 .g-course.ghost {
   opacity: 0.32;
   box-shadow: none;

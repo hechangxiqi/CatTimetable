@@ -1,4 +1,4 @@
-﻿(function (global) {
+(function (global) {
   "use strict";
 
   var LS_KEY = "ct.state.v1";
@@ -105,6 +105,7 @@
         courseOpacity: 0.8,
         migratedOpacity80: true,
         migratedPatternNone: true,
+        migratedColorNamesV2: true,
         bgImage: "",
         bgImageOpacity: 34,
         bgImageBlur: 0,
@@ -164,6 +165,11 @@
         st.settings.migratedPatternNone = true;
         save(st);
       }
+      if (!st.settings.migratedColorNamesV2) {
+        repairCourseColors(st.courses);
+        st.settings.migratedColorNamesV2 = true;
+        save(st);
+      }
       return st;
     } catch (e) {
       return defaultState();
@@ -194,6 +200,7 @@
         courseOpacity: clampFloat(settings.courseOpacity, 0.6, 1, 0.8),
         migratedOpacity80: settings.migratedOpacity80 === true,
         migratedPatternNone: settings.migratedPatternNone === true,
+        migratedColorNamesV2: settings.migratedColorNamesV2 === true,
         bgImage: typeof settings.bgImage === "string" && settings.bgImage.indexOf("data:image/") === 0 ? settings.bgImage : "",
         bgImageOpacity: clampInt(settings.bgImageOpacity, 0, 100, 34),
         bgImageBlur: clampInt(settings.bgImageBlur, 0, 20, 0),
@@ -340,11 +347,88 @@
     return Math.abs(h);
   }
 
-  function colorForName(name, teacher) {
-    var key = String(name || "");
-    var t = String(teacher || "");
-    if (t) { key += "|" + t; }
-    return PALETTE[hashString(key) % PALETTE.length];
+  function colorNameKey(name) {
+    var s = String(name || "").trim();
+    s = s.replace(/[０-９Ａ-Ｚａ-ｚ]/g, function (ch) {
+      return String.fromCharCode(ch.charCodeAt(0) - 65248);
+    });
+    s = s.replace(/（/g, "(").replace(/）/g, ")");
+    return s.replace(/\s+/g, "");
+  }
+
+  // 一门课一个颜色：按课程名哈希取起点，再找第一个没被占用的色盘位。
+  // 对课程名排序后分配，避免“不同课撞色”；同名不同老师也不再拆成两种颜色。
+  function buildCourseColorMap(courses) {
+    var names = [];
+    var seen = {};
+    (courses || []).forEach(function (c) {
+      var key = colorNameKey(c && c.name);
+      if (key && !seen[key]) { seen[key] = true; names.push(key); }
+    });
+    names.sort();
+    var used = {};
+    var map = {};
+    names.forEach(function (key) {
+      var start = hashString(key) % PALETTE.length;
+      var chosen = start;
+      for (var step = 0; step < PALETTE.length; step++) {
+        var idx = (start + step) % PALETTE.length;
+        if (!used[idx]) { chosen = idx; break; }
+      }
+      used[chosen] = true;
+      map[key] = PALETTE[chosen];
+    });
+    return map;
+  }
+
+  function colorForName(name) {
+    var key = colorNameKey(name);
+    return buildCourseColorMap([{ name: name }])[key] || PALETTE[0];
+  }
+
+  // v1.0.2 一次性修复旧状态中“同名课多种颜色 + 不同课撞色”的配色。
+  // 同名课取出现最多的颜色（并列取先出现的），不同课若撞色则改到下一个空闲色盘位。
+  function repairCourseColors(courses) {
+    var groups = {};
+    var order = [];
+    (courses || []).forEach(function (c) {
+      if (!c) { return; }
+      var key = colorNameKey(c.name);
+      if (!key) { return; }
+      if (!groups[key]) {
+        groups[key] = { colors: [], count: {}, items: [] };
+        order.push(key);
+      }
+      var g = groups[key];
+      var color = String(c.color || PALETTE[0]).trim() || PALETTE[0];
+      var lc = color.toLowerCase();
+      if (!g.count[lc]) { g.colors.push(color); g.count[lc] = 0; }
+      g.count[lc]++;
+      g.items.push(c);
+    });
+    var used = {};
+    var changed = 0;
+    order.forEach(function (key) {
+      var g = groups[key];
+      var best = g.colors[0] || PALETTE[0];
+      var bestCount = -1;
+      g.colors.forEach(function (color) {
+        var n = g.count[color.toLowerCase()] || 0;
+        if (n > bestCount) { best = color; bestCount = n; }
+      });
+      var candidate = best;
+      if (used[candidate.toLowerCase()]) {
+        for (var step = 0; step < PALETTE.length; step++) {
+          var pc = PALETTE[(hashString(key) + step) % PALETTE.length];
+          if (!used[pc.toLowerCase()]) { candidate = pc; break; }
+        }
+      }
+      used[candidate.toLowerCase()] = true;
+      g.items.forEach(function (c) {
+        if (c.color !== candidate) { c.color = candidate; changed++; }
+      });
+    });
+    return changed;
   }
 
   function courseKey(c) {
@@ -371,6 +455,8 @@
     weekStart: weekStart,
     addDays: addDays,
     colorForName: colorForName,
+    colorNameKey: colorNameKey,
+    buildCourseColorMap: buildCourseColorMap,
     courseKey: courseKey
   };
 })(window);
