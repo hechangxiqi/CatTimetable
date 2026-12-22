@@ -103,6 +103,7 @@
         bgDeco: "none",
         patternOpacity: 100,
         courseOpacity: 0.8,
+        courseTextColor: "auto",
         migratedOpacity80: true,
         migratedPatternNone: true,
         migratedColorNamesV2: true,
@@ -198,6 +199,8 @@
         bgDeco: ["none", "hearts", "snow", "petals", "stars", "bubbles", "pixels"].indexOf(settings.bgDeco) >= 0 ? settings.bgDeco : "none",
         patternOpacity: clampInt(settings.patternOpacity, 0, 100, 100),
         courseOpacity: clampFloat(settings.courseOpacity, 0.6, 1, 0.8),
+        courseTextColor: /^#[0-9A-Fa-f]{6}$/.test(String(settings.courseTextColor || ""))
+          ? String(settings.courseTextColor).toUpperCase() : "auto",
         migratedOpacity80: settings.migratedOpacity80 === true,
         migratedPatternNone: settings.migratedPatternNone === true,
         migratedColorNamesV2: settings.migratedColorNamesV2 === true,

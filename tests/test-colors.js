@@ -58,6 +58,7 @@ const old = [
 ];
 const state = w.Store.defaultState();
 delete state.settings.migratedColorNamesV2;
+delete state.settings.courseTextColor;
 state.settings.startDate = w.Store.fmtDateISO(w.Store.mondayOf(new Date()));
 state.settings.totalWeeks = 20;
 state.settings.theme = 'light';
@@ -67,6 +68,7 @@ state.courses = old.map((r, i) => ({
 }));
 w.localStorage.setItem(w.Store.LS_KEY, JSON.stringify(state));
 const st = w.Store.load();
+check('old state defaults courseTextColor to auto', st.settings.courseTextColor === 'auto');
 const byName = {};
 st.courses.forEach((c) => { (byName[c.name] = byName[c.name] || new Set()).add(c.color); });
 check('one-time color migration flag saved', st.settings.migratedColorNamesV2 === true);
@@ -82,6 +84,50 @@ w.eval(fs.readFileSync(path.join(assets, 'js/skins.js'), 'utf8'));
 w.eval(fs.readFileSync(path.join(assets, 'js/app.js'), 'utf8'));
 check('timetable renders expected 15 blocks', w.document.querySelectorAll('.g-course').length === 15, '' + w.document.querySelectorAll('.g-course').length);
 check('light course blocks use ink-text class', w.document.querySelectorAll('.g-course.g-course-ink').length === 15);
+check('auto mode has no global text-color override', w.document.querySelectorAll('.g-course.g-course-text-custom').length === 0);
+
+// 5) 个性化全局文字颜色：切换后所有块统一；自动/手动可来回切换并持久化。
+w.document.getElementById('meRowStyle').click();
+let textSeg = w.document.querySelector('.seg[data-key="courseTextColor"]');
+check('personalization exposes a course text-color control', !!textSeg && !!w.document.getElementById('courseTextColorCustom'));
+const whiteBtn = textSeg.querySelector('button[data-val="#FFFFFF"]');
+whiteBtn.click();
+let blocks = Array.from(w.document.querySelectorAll('.g-course'));
+check('white preset applies to every course block', blocks.length === 15 && blocks.every((el) => el.classList.contains('g-course-text-custom') && el.style.getPropertyValue('--course-text').toUpperCase() === '#FFFFFF'));
+check('manual global color removes auto ink class from all blocks', w.document.querySelectorAll('.g-course.g-course-ink').length === 0);
+check('white preset persisted', w.Store.load().settings.courseTextColor === '#FFFFFF');
+
+const custom = w.document.getElementById('courseTextColorCustom');
+custom.value = '#123456';
+custom.dispatchEvent(new w.Event('input', { bubbles: true }));
+blocks = Array.from(w.document.querySelectorAll('.g-course'));
+check('custom text color applies uniformly', blocks.every((el) => el.style.getPropertyValue('--course-text').toUpperCase() === '#123456'));
+check('custom text color persisted', w.Store.load().settings.courseTextColor === '#123456');
+textSeg = w.document.querySelector('.seg[data-key="courseTextColor"]');
+check('custom color clears preset selection', textSeg.querySelectorAll('button.active').length === 0);
+check('custom color hides stale preset thumb', textSeg.querySelector('.seg-thumb').style.opacity === '0');
+
+w.document.getElementById('openMyStyleBtn').click();
+check('my-style export includes text color', JSON.parse(w.document.getElementById('myStyleExport').value).courseTextColor === '#123456');
+w.document.getElementById('myStyleImport').value = JSON.stringify({ schema: 'ct.style.v1', courseTextColor: '#00aa88' });
+w.document.getElementById('myStyleImportBtn').click();
+check('style JSON import applies text color', w.Store.load().settings.courseTextColor === '#00AA88' && Array.from(w.document.querySelectorAll('.g-course')).every((el) => el.style.getPropertyValue('--course-text').toUpperCase() === '#00AA88'));
+textSeg = w.document.querySelector('#styleBody .seg[data-key="courseTextColor"]');
+check('style import leaves no preset active for a custom color', textSeg.querySelectorAll('button.active').length === 0);
+
+textSeg.querySelector('button[data-val="auto"]').click();
+check('auto restores adaptive ink class', w.document.querySelectorAll('.g-course.g-course-ink').length === 15 && w.document.querySelectorAll('.g-course.g-course-text-custom').length === 0);
+check('auto restores the preset thumb', w.document.querySelector('#styleBody .seg[data-key="courseTextColor"] .seg-thumb').style.opacity !== '0');
+check('auto mode persisted after switching back', w.Store.load().settings.courseTextColor === 'auto');
+
+// 6) 非法设置回退自动，合法小写 hex 规范成大写。
+let saved = JSON.parse(w.localStorage.getItem(w.Store.LS_KEY));
+saved.settings.courseTextColor = 'red';
+w.localStorage.setItem(w.Store.LS_KEY, JSON.stringify(saved));
+check('invalid courseTextColor normalizes to auto', w.Store.load().settings.courseTextColor === 'auto');
+saved.settings.courseTextColor = '#abcdef';
+w.localStorage.setItem(w.Store.LS_KEY, JSON.stringify(saved));
+check('lowercase hex normalizes to uppercase', w.Store.load().settings.courseTextColor === '#ABCDEF');
 
 console.log(failed ? 'FAILED ' + failed : 'ALL COLOR TESTS PASSED');
 process.exit(failed ? 1 : 0);

@@ -1,6 +1,6 @@
 {
   "name": "cat-timetable",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "小猫课程表 CatTimetable — 东北大学秦皇岛分校同学的无广告、开源、本地优先 Android 课程表",
   "license": "MIT",

@@ -1201,6 +1201,11 @@
     return contrastRatio(shown, "#1B2430") > contrastRatio(shown, "#FFFFFF");
   }
 
+  function getGlobalCourseTextColor() {
+    var v = String(S.settings.courseTextColor || "").toUpperCase();
+    return /^#[0-9A-F]{6}$/.test(v) ? v : "";
+  }
+
   function examsOn(courses, dateStr) {
     var out = [];
     (courses || []).forEach(function (c) {
@@ -1461,9 +1466,12 @@
       var showLoc = S.settings.showLocation !== false && c.location && blockH >= 60;
       var showTeacher = S.settings.showTeacher !== false && c.teacher && blockH >= 78;
       var locClass = blockH >= 78 ? " two" : "";
-      var inkClass = courseBlockNeedsInk(c) ? " g-course-ink" : "";
-      return '<div class="g-course' + inkClass + '" data-id="' + esc(c.id) + '" style="grid-row:' +
-        start + "/" + (end + 1) + ";grid-column:" + col + ";background:" + esc(hexToRgba(getCourseDisplayColor(c), S.settings.courseOpacity)) + ';">' +
+      var globalTextColor = getGlobalCourseTextColor();
+      var inkClass = !globalTextColor && courseBlockNeedsInk(c) ? " g-course-ink" : "";
+      var textClass = globalTextColor ? " g-course-text-custom" : "";
+      var textStyle = globalTextColor ? ";--course-text:" + globalTextColor : "";
+      return '<div class="g-course' + inkClass + textClass + '" data-id="' + esc(c.id) + '" style="grid-row:' +
+        start + "/" + (end + 1) + ";grid-column:" + col + ";background:" + esc(hexToRgba(getCourseDisplayColor(c), S.settings.courseOpacity)) + textStyle + ';">' +
         (c.hasExam && c.examDate ? '<span class="g-course-exam-dot"></span>' : "") +
         '<div class="g-course-name" style="-webkit-line-clamp:' + clampLines + ';">' + wrapDigits(c.name) + "</div>" +
         (showLoc ? '<div class="g-course-loc' + locClass + '">' + formatLocationLines(c.location) + "</div>" : "") +
@@ -2866,7 +2874,12 @@
     if (!seg) { return; }
     var thumb = seg.querySelector(".seg-thumb");
     var active = seg.querySelector("button.active");
-    if (!thumb || !active) { return; }
+    if (!thumb) { return; }
+    if (!active) {
+      thumb.style.opacity = "0";
+      return;
+    }
+    thumb.style.opacity = "";
     if (!animate) { thumb.style.transition = "none"; }
     thumb.style.width = active.offsetWidth + "px";
     thumb.style.transform = "translateX(" + active.offsetLeft + "px)";
@@ -3115,8 +3128,8 @@
       '<div class="me-row-sub" id="calSub">' + (calOn ? "已开启 · 每周一 01:00 自动写入系统日历" : "已关闭 · 每周一 01:00 自动写入系统日历") + "</div></div>" +
       '<button class="switch' + (calOn ? " on" : "") + '" id="calSwitch" aria-label="每周一凌晨自动同步日历"></button></div>';
     html += rowItem("info", "备份与恢复", "导出完整数据 / 粘贴 JSON 恢复课程与学期", "meRowBackup");
-      html += rowItem("info", "更新日志", "v1.0.2 · 修复课程配色", "meRowChangelog");
-      html += rowItem("info", "关于", "小猫课程表 v1.0.2 · 制作人：鹤唱曦凄", "meRowAbout");
+  html += rowItem("info", "更新日志", "v1.0.3 · 课程块文字颜色", "meRowChangelog");
+  html += rowItem("info", "关于", "小猫课程表 v1.0.3 · 制作人：鹤唱曦凄", "meRowAbout");
     html += "</div>";
 
     var modeNote = S.settings.vacationMode ? "假期模式已开启" : (S.settings.focusMode ? "专注模式已开启" : "");
@@ -3512,6 +3525,7 @@
     st.bgPosY = 0;
     st.bgScale = 100;
     st.courseOpacity = 0.8;
+    st.courseTextColor = "auto";
     st.blockRadius = "m";
     st.fitMode = "fit";
     st.rowDensity = "normal";
@@ -3531,7 +3545,7 @@
   }
 
   var STYLE_WHITELIST = ["skin", "bgTheme", "bgPattern", "bgDeco", "patternOpacity",
-    "courseOpacity", "blockRadius", "fitMode", "rowDensity", "lineHeightScale",
+    "courseOpacity", "courseTextColor", "blockRadius", "fitMode", "rowDensity", "lineHeightScale",
     "showGridLines", "showEndTime", "showEmptyHint", "todayStyle", "animations",
     "theme", "darkStart", "darkEnd"];
 
@@ -3603,6 +3617,11 @@
       var n2 = Number(v);
       if (!isFinite(n2)) { return undefined; }
       return Math.max(0.6, Math.min(1, n2));
+    }
+    if (key === "courseTextColor") {
+      var tcol = String(v || "").toUpperCase();
+      if (tcol === "AUTO") { return "auto"; }
+      return /^#[0-9A-F]{6}$/.test(tcol) ? tcol : undefined;
     }
     if (key === "darkStart" || key === "darkEnd") {
       return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || "")) ? String(v) : undefined;
@@ -5370,7 +5389,13 @@
       '<label class="check-row"><input type="checkbox" class="style-check" data-key="animations" ' + (S.settings.animations !== false ? "checked" : "") + '><span>启用界面过渡动画</span></label></div>';
     html += '<div class="style-section"><div class="style-section-title">时段明暗</div>' +
       '<label class="check-row"><input type="checkbox" class="style-check" data-key="periodTint" ' + (S.settings.periodTint === true ? "checked" : "") + '><span>按上午/晚间调整课程底色</span></label>' +
-      '<div class="form-tip">上午略亮、晚间略暗，便于区分时段；文字保持纯白。</div></div>';
+      '<div class="form-tip">上午略亮、晚间略暗，便于区分时段；文字颜色由下方单独设置。</div></div>';
+    var globalTextColor = getGlobalCourseTextColor();
+    html += '<div class="style-section"><div class="style-section-title">课程块文字颜色</div>' +
+      styleSegRow("文字颜色", "courseTextColor", [["auto", "自动反色"], ["#1B2430", "深色字"], ["#FFFFFF", "白字"]]) +
+      '<div class="accent-custom-row"><input type="color" class="accent-custom" id="courseTextColorCustom" value="' + esc(globalTextColor || "#1B2430") + '" title="自定义课程块文字颜色">' +
+      '<span class="accent-custom-label">自定义颜色</span></div>' +
+      '<div class="form-tip">「自动反色」按每块底色自动选深字或白字（推荐）；选深色、白字或自定义后，所有课程块的文字统一使用该颜色。</div></div>';
     html += styleGroupClose();
     html += styleGroupOpen("bg", "背景", false);
 
@@ -5532,6 +5557,26 @@
     }
 
     var bgOptionsEl = $("bgOptions");
+    var courseTextSeg = $("styleBody").querySelector('.seg[data-key="courseTextColor"]');
+    var courseTextCustom = $("courseTextColorCustom");
+    if (courseTextSeg && courseTextCustom) {
+      courseTextSeg.querySelectorAll("button").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          courseTextCustom.value = String(btn.dataset.val).toUpperCase() === "AUTO" ? "#1B2430" : String(btn.dataset.val).toUpperCase();
+        });
+      });
+      courseTextCustom.addEventListener("input", function () {
+        var v = String(this.value || "").toUpperCase();
+        if (!/^#[0-9A-F]{6}$/.test(v)) { return; }
+        S.settings.courseTextColor = v;
+        Store.save(S);
+        renderAll();
+        courseTextSeg.querySelectorAll("button").forEach(function (b) {
+          b.classList.toggle("active", String(b.dataset.val).toUpperCase() === v);
+        });
+        updateThemeThumb(false, courseTextSeg);
+      });
+    }
     if (bgOptionsEl) {
       bgOptionsEl.querySelectorAll(".bg-cell").forEach(function (btn) {
         btn.addEventListener("click", function () {
@@ -5740,6 +5785,10 @@
   // ============ 更新日志 ============
   function openChangelog() {
     var LOG = [
+      { v: "v1.0.3", d: "2026-12-22", items: [
+        "个性化 → 外观新增「课程块文字颜色」：自动反色、深色字、白字或自定义",
+        "手动文字颜色全课表统一，切换深浅主题也保持；可随时切回自动反色"
+      ] },
       { v: "v1.0.2", d: "2026-12-22", items: [
         "修复课表配色：同名课程统一同色、不同课名自动避撞",
         "旧数据一次性修复同名多色/撞色，浅色块改用高对比深色字"
@@ -6469,11 +6518,11 @@
     html += '<div class="about-hero">' +
       '<img class="about-logo" src="img/cat-avatar.png" alt="小猫课程表">' +
       '<div class="about-name">小猫课程表</div>' +
-      '<div class="about-ver">版本 1.0.2 · 正式版</div>' +
+      '<div class="about-ver">版本 1.0.3 · 正式版</div>' +
       "</div>";
     html += '<div class="about-card">' +
       '<div class="about-row"><span>制作人</span><b>鹤唱曦凄</b></div>' +
-      '<div class="about-row"><span>版本号</span><b>v1.0.2（versionCode 185）</b></div>' +
+      '<div class="about-row"><span>版本号</span><b>v1.0.3（versionCode 186）</b></div>' +
       '<div class="about-row"><span>数据存储</span><b>纯本地 · 无需联网</b></div>' +
       '<div class="about-row"><span>特色主题</span><b>3 套深度换肤</b></div>' +
       '<div class="about-row"><span>文件导入</span><b>HTML / CSV / XLSX</b></div>' +
@@ -6543,7 +6592,7 @@
   }
 
   function buildDiagnosticsText() {
-    var ver = "1.0.2";
+    var ver = "1.0.3";
     try { if (window.AndroidApp && window.AndroidApp.getVersion) { ver = window.AndroidApp.getVersion(); } } catch (e) { }
     var info = {};
     try {
