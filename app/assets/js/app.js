@@ -88,6 +88,7 @@
 
   function mergeCoursesInto(list, opts) {
     opts = opts || {};
+    if (!list.length) { return {added:0, merged:0, skipped:0}; }
     if (opts.replaceAll) { S.courses = []; }
     var added = 0;
     var merged = 0;
@@ -107,7 +108,7 @@
       var norm = normalizeCourseName(name);
       var target = S.courses.filter(function (x) {
         return x.day === day && normalizeCourseName(x.name) === norm
-          && courseOverlap(x, { start: start, end: end });
+          && x.start === start && x.end === end && x.location === location && x.teacher === teacher;
       })[0];
       if (target) {
         var union = {};
@@ -142,9 +143,6 @@
     return { added: added, merged: merged, skipped: skipped };
   }
 
-  function markDirty() {
-    Store.save(S);
-  }
 
   function dayName(day) { return "周" + Store.WEEK_CHARS[day % 7]; }
 
@@ -492,6 +490,7 @@
   }
 
   function prefersReducedMotion() {
+    if (S.settings.reduceMotion) { return true; }
     try {
       return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     } catch (e) { return false; }
@@ -914,6 +913,7 @@
   }
 
   function applyTheme() {
+    document.documentElement.classList.toggle("reduced", !!S.settings.reduceMotion);
     var dark = isDarkNow();
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
     var meta = document.querySelector('meta[name="theme-color"]');
@@ -1497,7 +1497,7 @@
         offBtn.addEventListener("click", function (ev) {
           ev.stopPropagation();
           S.settings.vacationMode = false;
-          Store.save(S);
+          if (!Store.save(S)) { return; }
           renderAll();
           toast("已关闭假期模式");
         });
@@ -1829,7 +1829,7 @@
       capsule.style.transformOrigin = originX + "px 50%";
       capsule.style.transform = "translate3d(" + x0 + "px, 0, 0) scale(.15)";
       capsule.style.opacity = "0";
-      if (typeof capsule.animate === "function") {
+      if (!prefersReducedMotion() && typeof capsule.animate === "function") {
         try {
           var anim = capsule.animate([
             { transform: "translate3d(" + x0 + "px, 0, 0) scale(.15)", opacity: 0 },
@@ -2443,14 +2443,14 @@
     $("moreWeekAdjust").addEventListener("click", function () {
       if (offset !== 0) {
         S.settings.weekOffset = 0;
-        Store.save(S);
+        if (!Store.save(S)) { return; }
         renderTimetable();
         renderMoreSheet();
         toast("已恢复自动周数");
       } else {
         var derived = Store.derivedWeek(S);
         S.settings.weekOffset = Math.max(-40, Math.min(40, viewWeek - derived));
-        Store.save(S);
+        if (!Store.save(S)) { return; }
         renderTimetable();
         renderMoreSheet();
         toast("已把第 " + viewWeek + " 周设为当前周");
@@ -2479,7 +2479,7 @@
       var labels = { auto: "跟随系统", light: "浅色", dark: "深色" };
       var idx = order.indexOf(S.settings.theme);
       S.settings.theme = order[(idx + 1) % order.length];
-      Store.save(S);
+      if (!Store.save(S)) { return; }
       applyTheme();
       renderMoreSheet();
       toast("已切换为" + labels[S.settings.theme]);
@@ -2522,7 +2522,31 @@
     html += '<button class="btn" id="detailEdit">编辑课程</button>';
     html += '<button class="btn btn-danger" id="detailDelete">删除课程</button>';
 
+    var occurrence = currentTab === "today" ? Store.currentWeek(S) : viewWeek;
+    if (course.weeks.indexOf(occurrence) >= 0) {
+      html += '<div class="image-actions"><button class="image-btn" id="changeOnce">调整第 ' + occurrence +
+        ' 周</button><button class="image-btn" id="skipOnce">本周停课</button></div>';
+    }
     $("detailBody").innerHTML = html;
+    if ($("changeOnce")) {
+      $("changeOnce").onclick = function () {
+        closeTopSheet();
+        var copy = Object.assign({}, course, { weeks:[occurrence] });
+        if (course.weeks.length > 1) {
+          Object.assign(copy,{hasExam:false,examDate:"",examTime:"",examRoom:"",examSeat:""});
+        }
+        openCourseEditor(copy, null, course);
+      };
+      $("skipOnce").onclick = function () {
+        if (!window.confirm("取消第 " + occurrence + " 周的这次课？")) { return; }
+        if (course.weeks.length === 1) {
+          if (course.hasExam && !window.confirm("这是最后一次课，停课也会删除关联考试，是否继续？")) { return; }
+          deleteCourseById(course.id); return;
+        }
+        course.weeks = course.weeks.filter(function (w) { return w !== occurrence; });
+        if (Store.save(S)) { closeTopSheet(); renderAll(); toast("已停课，可从自动备份恢复"); }
+      };
+    }
     $("detailEdit").addEventListener("click", function () {
       closeTopSheet();
       openCourseEditor(course, null);
@@ -2541,15 +2565,15 @@
     if (index < 0) { return null; }
     var course = S.courses[index];
     S.courses.splice(index, 1);
-    markDirty();
-    Store.save(S);
+
+    if (!Store.save(S)) { return; }
     closeTopSheet();
     renderAll();
     toastAction("已删除「" + course.name + "」", "撤销", function () {
       var pos = Math.min(index, S.courses.length);
       S.courses.splice(pos, 0, course);
-      markDirty();
-      Store.save(S);
+
+      if (!Store.save(S)) { return; }
       renderAll();
       toast("已撤销删除");
     }, 4000);
@@ -2557,7 +2581,7 @@
   }
 
   // ============ 课程编辑 ============
-  function openCourseEditor(course, dft) {
+  function openCourseEditor(course, dft, original) {
     editingId = course ? course.id : null;
     var pcount = S.settings.periods.length;
     var totalWeeks = S.settings.totalWeeks;
@@ -2754,15 +2778,27 @@
         end: end,
         weeks: Array.from(sel.weeks).sort(function (a, b) { return a - b; })
       };
-      if (editingId) {
+      if (original && obj.weeks.length !== 1) { toast("单次调课请只选一周"); return; }
+      var clash = S.courses.find(function (c) {
+        return (c.id !== editingId || (original && obj.weeks[0] !== course.weeks[0])) && c.day === obj.day && courseOverlap(c, obj) &&
+          c.weeks.some(function (w) { return obj.weeks.indexOf(w) >= 0; });
+      });
+      if (clash && !window.confirm("与「" + clash.name + "」上课时间冲突，仍要保存吗？")) { return; }
+      if (original && original.weeks.length > 1) {
+        var source = S.courses.find(function (c) { return c.id === original.id; });
+        if (!source) { toast("课表已变化，请重新打开课程"); return; }
+        source.weeks = source.weeks.filter(function (w) { return w !== course.weeks[0]; });
+        obj.id = Store.uid();
+        S.courses.push(obj);
+      } else if (editingId) {
         for (var idx = 0; idx < S.courses.length; idx++) {
           if (S.courses[idx].id === editingId) { S.courses[idx] = obj; break; }
         }
       } else {
         S.courses.push(obj);
       }
-      markDirty();
-      Store.save(S);
+
+      if (!Store.save(S)) { return; }
       closeTopSheet();
       renderAll();
       toast(editingId ? "已保存" : "已添加课程");
@@ -2790,8 +2826,10 @@
     }
 
     var periods = S.settings.periods;
+    var actual = Store.derivedWeek(S) + (S.settings.weekOffset || 0);
+    if (actual !== wk) { $("todayWeekLabel").textContent = actual < 1 ? "尚未开学" : "学期已结束"; }
     var list = S.courses.filter(function (c) {
-      return c.day === dayIdx && (c.weeks || []).indexOf(wk) >= 0;
+      return actual === wk && c.day === dayIdx && (c.weeks || []).indexOf(wk) >= 0;
     }).sort(function (a, b) { return a.start - b.start; });
 
     var wrap = $("todayScroll");
@@ -2813,7 +2851,7 @@
     if (!list.length) {
       var emptyText = todayExams.length > 0
         ? "今天没有课，但有 " + todayExams.length + " 场考试"
-        : "今天没有课程，好好休息";
+        : "ฅ^•ﻌ•^ฅ　今天没有课程，好好休息";
       wrap.innerHTML = examCard + (S.settings.showEmptyHint !== false
         ? '<div class="today-empty"><div class="big">—</div><div>' + esc(emptyText) + '</div></div>'
         : '<div class="today-empty"></div>');
@@ -2831,7 +2869,7 @@
       var eMin = timeToMin(en);
       var status;
       var badge = "";
-      if (nowMin > eMin) {
+      if (nowMin >= eMin) {
         status = "ended";
         badge = '<span class="course-badge badge-ended">已结束</span>';
       } else if (nowMin >= sMin) {
@@ -2955,7 +2993,7 @@
       updateThemeThumb(true, seg, true);
       var apply = function () {
         S.settings[key] = val;
-        Store.save(S);
+        if (!Store.save(S)) { return; }
         if (key === "theme") { applyTheme(); } else { applyAppearance(isDarkNow()); }
         renderAll();
         if (opts.afterApply) { opts.afterApply(); }
@@ -2965,7 +3003,7 @@
           switchTimer = null;
           runThemeTransition(x, y, function () {
             S.settings.theme = val;
-            Store.save(S);
+            if (!Store.save(S)) { return; }
             applyTheme();
             if (opts.afterApply) { opts.afterApply(); }
           });
@@ -3127,9 +3165,10 @@
       '<div class="me-row-main"><div class="me-row-title">每周一凌晨自动同步日历</div>' +
       '<div class="me-row-sub" id="calSub">' + (calOn ? "已开启 · 每周一 01:00 自动写入系统日历" : "已关闭 · 每周一 01:00 自动写入系统日历") + "</div></div>" +
       '<button class="switch' + (calOn ? " on" : "") + '" id="calSwitch" aria-label="每周一凌晨自动同步日历"></button></div>';
+    html += rowItem("info", "学期管理与统计", "切换课表 · 查看冲突 · 日历提醒 · 减少动效", "meTools");
     html += rowItem("info", "备份与恢复", "导出完整数据 / 粘贴 JSON 恢复课程与学期", "meRowBackup");
-  html += rowItem("info", "更新日志", "v1.0.3 · 课程块文字颜色", "meRowChangelog");
-  html += rowItem("info", "关于", "小猫课程表 v1.0.3 · 制作人：鹤唱曦凄", "meRowAbout");
+  html += rowItem("info", "更新日志", "v1.1.0 · 课表管理与数据保护", "meRowChangelog");
+  html += rowItem("info", "关于", "小猫课程表 v1.1.0 · 制作人：鹤唱曦凄", "meRowAbout");
     html += "</div>";
 
     var modeNote = S.settings.vacationMode ? "假期模式已开启" : (S.settings.focusMode ? "专注模式已开启" : "");
@@ -3157,6 +3196,13 @@
       meRowFileImport: openFileImportSheet,
       meRowStyle: openStyleSheet,
       meRowBackup: openBackupSheet,
+      meTools: function () {
+        TimetableTools.show(S, function () {
+          viewWeek = Store.currentWeek(S);
+          applyTheme(); renderAll();
+        });
+        openSheet("sheet-tools");
+      },
       meRowChangelog: openChangelog,
       meRowAbout: openAbout
     };
@@ -3173,9 +3219,9 @@
       calRow.addEventListener("click", function () {
         if (!calendarSupported()) { toast("当前环境不支持系统日历"); return; }
         if (S.settings.calendarAutoSync) {
-          setAutoSync(false);
           S.settings.calendarAutoSync = false;
-          Store.save(S);
+          if (!Store.save(S)) { return; }
+          setAutoSync(false);
           updateCalendarRowUI();
           toast("已关闭每周自动同步日历");
           return;
@@ -3183,12 +3229,12 @@
         withCalendarPermission(function (granted) {
           if (!granted) { toast("未获得日历权限，无法开启"); return; }
           S.settings.calendarAutoSync = true;
-          Store.save(S);
+          if (!Store.save(S)) { return; }
           updateCalendarRowUI();
           var res = String(setAutoSync(true));
           if (res === "no_permission") {
             S.settings.calendarAutoSync = false;
-            Store.save(S);
+            if (!Store.save(S)) { return; }
             updateCalendarRowUI();
             toast(calendarMsg(res));
             return;
@@ -3396,15 +3442,16 @@
       var name = $("stName").value.trim() || S.settings.semesterName;
       var start = $("stStart").value;
       var weeks = parseInt($("stWeeks").value, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) { toast("请选择有效的开学日期"); return; }
+      if (!isBackupDate(start) || Store.parseDate(start).getDay() !== 1) { toast("请选择第一周的周一"); return; }
       if (isNaN(weeks) || weeks < 1 || weeks > 40) { toast("总周数需在 1-40 之间"); return; }
       S.settings.semesterName = name;
+      if (S.settings.startDate !== start) { S.settings.weekOffset = 0; }
       S.settings.startDate = start;
       S.settings.totalWeeks = weeks;
       S.settings.showWeekend = $("stWeekend").checked;
       viewWeek = Store.currentWeek(S);
-      markDirty();
-      Store.save(S);
+
+      if (!Store.save(S)) { return; }
       closeTopSheet();
       renderAll();
       toast("已保存学期设置");
@@ -3452,8 +3499,8 @@
       });
       if (!list.length) { toast("至少保留一节课"); return; }
       S.settings.periods = list;
-      markDirty();
-      Store.save(S);
+
+      if (!Store.save(S)) { return; }
       closeTopSheet();
       renderAll();
       toast("作息时间已保存");
@@ -3537,7 +3584,7 @@
     st.animations = true;
     st.periodTint = false;
     st.fontWeight = "medium";
-    Store.save(S);
+    if (!Store.save(S)) { return; }
     applyTheme();
     renderAll();
     openStyleSheet();
@@ -3639,7 +3686,7 @@
     STYLE_WHITELIST.forEach(function (k) {
       if (settings[k] !== undefined) { S.settings[k] = settings[k]; }
     });
-    Store.save(S);
+    if (!Store.save(S)) { return; }
     applyTheme();
     renderAll();
     openStyleSheet();
@@ -4965,8 +5012,8 @@
     var startEl = $("fiStartDate");
     var weeksEl = $("fiTotalWeeks");
     var startDate = startEl ? String(startEl.value || "") : String(fiStartDate || S.settings.startDate || "");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
-      toast("请选择有效的开学日期");
+    if (!isBackupDate(startDate) || Store.parseDate(startDate).getDay() !== 1) {
+      toast("请选择第一周的周一");
       return { added: 0, merged: 0, skipped: 0, invalid: 0 };
     }
     var weeksVal = weeksEl ? parseInt(weeksEl.value, 10) : parseInt(fiTotalWeeks || S.settings.totalWeeks, 10);
@@ -4986,26 +5033,7 @@
     });
     if (!selected) { toast("请先勾选要导入的课程"); return { added: 0, merged: 0, skipped: 0, invalid: 0 }; }
 
-    S.settings.startDate = startDate;
-    S.settings.totalWeeks = weeksVal;
-    var totalWeeks = S.settings.totalWeeks;
-    var maxWeek = 0;
-    var maxEnd = 0;
-    selectedCourses.forEach(function (item) {
-      (item.c.weeks || []).forEach(function (w) { if (w > maxWeek) { maxWeek = w; } });
-      var en = parseInt(item.c.end, 10);
-      if (en > maxEnd) { maxEnd = en; }
-    });
-    if (maxWeek > totalWeeks) {
-      S.settings.totalWeeks = Math.min(40, maxWeek);
-      toast("已把总周数自动调整为 " + S.settings.totalWeeks + " 周");
-    }
-    if (maxEnd > S.settings.periods.length) {
-      fiExtendPeriods(maxEnd);
-      toast("已自动补齐作息到 " + S.settings.periods.length + " 节");
-    }
-    S.settings.totalWeeks = weeksVal;
-
+    var maxWeek = weeksVal, maxEnd = 0;
     var incoming = [];
     selectedCourses.forEach(function (item) {
       var c = item.c;
@@ -5013,12 +5041,14 @@
       var start = parseInt(c.start, 10);
       var end = parseInt(c.end, 10);
       var day = parseInt(c.day, 10);
-      if (!name || !(day >= 1 && day <= 7) || !(start >= 1) || !(end >= start)) {
+      if (!name || !(day >= 1 && day <= 7) || !(start >= 1) || !(end >= start) || end > 30) {
         invalid.push(item.i);
         return;
       }
-      var keptWeeks = (Array.isArray(c.weeks) ? c.weeks.slice() : []).filter(function (w) { return w <= weeksVal; });
-      if (!keptWeeks.length) { return; }
+      var keptWeeks = (Array.isArray(c.weeks) ? c.weeks.slice() : []).filter(function (w) { return Number.isInteger(w) && w >= 1 && w <= 40; });
+      if (!keptWeeks.length || keptWeeks.length !== c.weeks.length) { invalid.push(item.i); return; }
+      keptWeeks.forEach(function (w) { maxWeek = Math.max(maxWeek, w); });
+      maxEnd = Math.max(maxEnd, end);
       incoming.push({
         name: name,
         teacher: String(c.teacher || "").trim(),
@@ -5037,6 +5067,15 @@
       if (item) { item.classList.add("invalid"); }
     });
 
+    if (!incoming.length || (fiReplaceAll && invalid.length)) {
+      toast("课程校验未通过，原课表已保留");
+      return {added:0, merged:0, skipped:0, invalid:invalid.length};
+    }
+    if (S.settings.startDate !== startDate) { S.settings.weekOffset = 0; }
+    S.settings.startDate = startDate;
+    S.settings.totalWeeks = fiReplaceAll ? maxWeek : Math.max(maxWeek, S.settings.totalWeeks);
+    if (maxWeek > weeksVal) { toast("已将学期延长至 " + maxWeek + " 周"); }
+    fiExtendPeriods(maxEnd);
     var result = mergeCoursesInto(incoming, { replaceAll: fiReplaceAll });
     result.invalid = invalid.length;
     result.total = S.courses.length;
@@ -5044,7 +5083,7 @@
       toast(invalid.length ? "所选课程校验未通过，请检查课程名、星期与节次" : "没有可导入的课程");
       return result;
     }
-    Store.save(S);
+    if (!Store.save(S)) { return; }
     viewWeek = Store.currentWeek(S);
     renderAll();
     closeTopSheet();
@@ -5181,19 +5220,7 @@
       if (prep.weekOffset != null) { S.settings.weekOffset = prep.weekOffset; }
     }
     viewWeek = Math.min(Math.max(1, viewWeek), S.settings.totalWeeks);
-    Store.save(S);
-    try {
-      if (window.AndroidApp && AndroidApp.saveCourseData) {
-        AndroidApp.saveCourseData(JSON.stringify({
-          startDate: S.settings.startDate,
-          totalWeeks: S.settings.totalWeeks,
-          weekOffset: S.settings.weekOffset || 0,
-          periods: S.settings.periods,
-          calendarAutoSync: S.settings.calendarAutoSync === true,
-          courses: S.courses
-        }));
-      }
-    } catch (e) { }
+    if (!Store.save(S, true)) { return; }
     applyTheme();
     renderAll();
     closeTopSheet();
@@ -5233,6 +5260,24 @@
 
     body.innerHTML = html;
 
+    var history = Store.historyList();
+    if (history.length) {
+      var box = document.createElement("div");
+      box.className = "style-section";
+      box.innerHTML = '<div class="style-section-title">自动备份 · 最近 5 次课程或学期修改</div>';
+      history.forEach(function (entry) {
+        var btn = document.createElement("button");
+        btn.className = "image-btn snapshot";
+        btn.textContent = new Date(entry.time).toLocaleString() + " · " + entry.courses.length + " 条 · 恢复";
+        btn.onclick = function () {
+          if (window.confirm("恢复此时的课程、学期和作息？当前课表将自动备份。")) {
+            applyBackup(Object.assign({}, entry.settings, {mode:"full",courses:entry.courses,skipped:0}));
+          }
+        };
+        box.appendChild(btn);
+      });
+      body.insertBefore(box, body.firstChild);
+    }
     $("backupCopy").addEventListener("click", function () {
       var text = JSON.stringify(S, null, 2);
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -5315,6 +5360,7 @@
   }
 
   function animateStyleEntrance() {
+    if (prefersReducedMotion()) { return; }
     var body = $("styleBody");
     if (!body) { return; }
     var groups = Array.prototype.filter.call(body.children, function (el) {
@@ -5520,7 +5566,7 @@
         S.settings.bgDeco = t.deco || "none";
         S.settings.skin = t.skin || "grad";
         S.settings.patternOpacity = t.pOp;
-        Store.save(S);
+        if (!Store.save(S)) { return; }
         applyAppearance(isDarkNow());
         renderAll();
         openStyleSheet();
@@ -5532,7 +5578,7 @@
       accentGridEl.querySelectorAll(".accent-cell").forEach(function (btn) {
         btn.addEventListener("click", function () {
           S.settings.accent = btn.dataset.color;
-          Store.save(S);
+          if (!Store.save(S)) { return; }
           applyAppearance(isDarkNow());
           accentGridEl.querySelectorAll(".accent-cell").forEach(function (b) { b.classList.remove("active"); });
           btn.classList.add("active");
@@ -5548,7 +5594,7 @@
         var v = String(this.value || "").toLowerCase();
         if (!/^#[0-9a-f]{6}$/.test(v)) { return; }
         S.settings.accent = v;
-        Store.save(S);
+        if (!Store.save(S)) { return; }
         applyAppearance(isDarkNow());
         if (accentGridEl) {
           accentGridEl.querySelectorAll(".accent-cell").forEach(function (b) { b.classList.remove("active"); });
@@ -5569,7 +5615,7 @@
         var v = String(this.value || "").toUpperCase();
         if (!/^#[0-9A-F]{6}$/.test(v)) { return; }
         S.settings.courseTextColor = v;
-        Store.save(S);
+        if (!Store.save(S)) { return; }
         renderAll();
         courseTextSeg.querySelectorAll("button").forEach(function (b) {
           b.classList.toggle("active", String(b.dataset.val).toUpperCase() === v);
@@ -5581,7 +5627,7 @@
       bgOptionsEl.querySelectorAll(".bg-cell").forEach(function (btn) {
         btn.addEventListener("click", function () {
           S.settings.bgTheme = btn.dataset.key;
-          Store.save(S);
+          if (!Store.save(S)) { return; }
           applyAppearance(isDarkNow());
           bgOptionsEl.querySelectorAll(".bg-cell").forEach(function (b) { b.classList.remove("active"); });
           btn.classList.add("active");
@@ -5594,7 +5640,7 @@
       po.querySelectorAll(".pattern-cell").forEach(function (btn) {
         btn.addEventListener("click", function () {
           S.settings.bgPattern = btn.dataset.key;
-          Store.save(S);
+          if (!Store.save(S)) { return; }
           applyAppearance(isDarkNow());
           po.querySelectorAll(".pattern-cell").forEach(function (b) { b.classList.remove("active"); });
           btn.classList.add("active");
@@ -5608,7 +5654,7 @@
         S.settings.patternOpacity = parseInt(this.value, 10) || 0;
         var pv = $("patOpacityVal");
         if (pv) { pv.textContent = S.settings.patternOpacity + "%"; }
-        Store.save(S);
+        if (!Store.save(S)) { return; }
         applyAppearance(isDarkNow());
       });
     }
@@ -5633,7 +5679,7 @@
         renderAll();
       });
       opRange.addEventListener("change", function () {
-        Store.save(S);
+        if (!Store.save(S)) { return; }
       });
     }
 
@@ -5648,7 +5694,7 @@
       toast("正在处理图片…");
       compressImage(file, function (dataUrl) {
         S.settings.bgImage = dataUrl;
-        Store.save(S);
+        if (!Store.save(S)) { return; }
         applyAppearance(isDarkNow());
         renderStyleSheetRefresh();
         toast("背景图片已设置");
@@ -5659,7 +5705,7 @@
     if (removeBtn) {
       removeBtn.addEventListener("click", function () {
         S.settings.bgImage = "";
-        Store.save(S);
+        if (!Store.save(S)) { return; }
         applyAppearance(isDarkNow());
         renderStyleSheetRefresh();
         toast("已移除背景图片");
@@ -5675,13 +5721,13 @@
 
     $("showLocChk").addEventListener("change", function () {
       S.settings.showLocation = this.checked;
-      Store.save(S);
+      if (!Store.save(S)) { return; }
       renderAll();
     });
 
     $("showTeacherChk").addEventListener("change", function () {
       S.settings.showTeacher = this.checked;
-      Store.save(S);
+      if (!Store.save(S)) { return; }
       renderAll();
     });
 
@@ -5692,7 +5738,7 @@
           var key = seg.dataset.key;
           var update = function () {
             S.settings[key] = btn.dataset.val;
-            Store.save(S);
+            if (!Store.save(S)) { return; }
             if (key === "theme") { applyTheme(); } else { applyAppearance(isDarkNow()); }
             seg.querySelectorAll("button").forEach(function (b) { b.classList.remove("active"); });
             btn.classList.add("active");
@@ -5718,14 +5764,14 @@
         if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) { return; }
         if (id === "darkStartInput") { S.settings.darkStart = v; }
         else { S.settings.darkEnd = v; }
-        Store.save(S);
+        if (!Store.save(S)) { return; }
         applyTheme();
       });
     });
 
     $("styleNickname").addEventListener("input", function () {
       S.settings.nickname = this.value.slice(0, 12);
-      Store.save(S);
+      if (!Store.save(S)) { return; }
       renderToday();
     });
 
@@ -5733,7 +5779,7 @@
       chk.addEventListener("change", function () {
         var key = chk.dataset.key;
         S.settings[key] = chk.checked;
-        Store.save(S);
+        if (!Store.save(S)) { return; }
         if (key === "animations" || key === "periodTint") { applyTheme(); }
         if (key === "vacationMode" && chk.checked) {
           toast("假期模式会隐藏课程，数据不会删除");
@@ -5785,6 +5831,11 @@
   // ============ 更新日志 ============
   function openChangelog() {
     var LOG = [
+      { v: "v1.1.0", d: "2027-01-01", items: [
+        "新增学期管理、课程统计、冲突提示、单次调课与停课、桌面组件",
+        "新增最近五次课表自动备份、系统日历提醒和减少动效选项",
+        "修复手动校周日期、导入覆盖和周数截断问题"
+      ] },
       { v: "v1.0.3", d: "2026-12-22", items: [
         "个性化 → 外观新增「课程块文字颜色」：自动反色、深色字、白字或自定义",
         "手动文字颜色全课表统一，切换深浅主题也保持；可随时切回自动反色"
@@ -6518,11 +6569,11 @@
     html += '<div class="about-hero">' +
       '<img class="about-logo" src="img/cat-avatar.png" alt="小猫课程表">' +
       '<div class="about-name">小猫课程表</div>' +
-      '<div class="about-ver">版本 1.0.3 · 正式版</div>' +
+      '<div class="about-ver">版本 1.1.0</div>' +
       "</div>";
     html += '<div class="about-card">' +
       '<div class="about-row"><span>制作人</span><b>鹤唱曦凄</b></div>' +
-      '<div class="about-row"><span>版本号</span><b>v1.0.3（versionCode 186）</b></div>' +
+      '<div class="about-row"><span>版本号</span><b>v1.1.0（versionCode 187）</b></div>' +
       '<div class="about-row"><span>数据存储</span><b>纯本地 · 无需联网</b></div>' +
       '<div class="about-row"><span>特色主题</span><b>3 套深度换肤</b></div>' +
       '<div class="about-row"><span>文件导入</span><b>HTML / CSV / XLSX</b></div>' +
@@ -6592,7 +6643,7 @@
   }
 
   function buildDiagnosticsText() {
-    var ver = "1.0.3";
+    var ver = "1.1.0";
     try { if (window.AndroidApp && window.AndroidApp.getVersion) { ver = window.AndroidApp.getVersion(); } } catch (e) { }
     var info = {};
     try {
@@ -6702,7 +6753,7 @@
         S.settings[key] = v;
         var label = $("adjv_" + key);
         if (label && item) { label.textContent = v + item.suffix; }
-        Store.save(S);
+        if (!Store.save(S)) { return; }
         applyAppearance(isDarkNow());
       });
     });
@@ -6712,7 +6763,7 @@
       ADJUST_ITEMS.forEach(function (item) {
         S.settings[item.key] = item.def;
       });
-      Store.save(S);
+      if (!Store.save(S)) { return; }
       applyAppearance(isDarkNow());
       var wasExpanded = el.classList.contains("expanded");
       buildAdjuster();
@@ -6751,7 +6802,7 @@
       el.classList.remove("expanded");
       el.classList.remove("show");
     }
-    Store.save(S);
+    if (!Store.save(S)) { return; }
     toast("背景调整已保存");
   }
 
@@ -6836,7 +6887,7 @@
     data.courses.forEach(function (c) {
       (c.weeks || []).forEach(function (w) { if (w > maxWeek) { maxWeek = w; } });
     });
-    maxWeek = Math.min(30, Math.max(16, maxWeek));
+    maxWeek = Math.min(40, Math.max(16, maxWeek));
     var suggestStart = guessSemesterStart(data.semesterName);
     var colorMap = buildImportColorMap(data.courses.concat(S.courses));
 
@@ -6882,17 +6933,14 @@
     $("importConfirm").addEventListener("click", function () {
       var start = $("importStart").value;
       var weeks = parseInt($("importWeeks").value, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) { toast("请选择有效的开学日期"); return; }
+      if (!isBackupDate(start) || Store.parseDate(start).getDay() !== 1) { toast("请选择第一周的周一"); return; }
       if (isNaN(weeks) || weeks < 1 || weeks > 40) { toast("总周数需在 1-40 之间"); return; }
       var mode = $("importMerge").querySelector(".radio-card.active").dataset.mode;
 
-      if ($("importPeriods").checked) {
-        S.settings.periods = padPeriods(data.unitCount || 10);
-      }
-      S.settings.startDate = start;
-      S.settings.totalWeeks = weeks;
-      if (data.semesterName) { S.settings.semesterName = data.semesterName; }
-
+      if (data.courses.some(function (c) {
+        return !Array.isArray(c.weeks) || c.weeks.some(function (w) { return !Number.isInteger(w) || w < 1 || w > weeks; });
+      })) { toast("部分课程超出学期范围，请调整总周数"); return; }
+      var periods = $("importPeriods").checked ? padPeriods(data.unitCount || 10) : S.settings.periods;
       var imported = data.courses.map(function (c) {
         var name = String(c.name || "").trim();
         var teacher = String(c.teacher || "");
@@ -6904,15 +6952,22 @@
           location: String(c.location || ""),
           color: colorMap[colorKey] || Store.colorForName(name),
           day: c.day,
-          start: Math.min(c.start, S.settings.periods.length),
-          end: Math.min(c.end, S.settings.periods.length),
-          weeks: (c.weeks || []).filter(function (w) { return w <= weeks; })
+          start: Number(c.start),
+          end: Number(c.end),
+          weeks: (c.weeks || []).filter(function (w) { return Number.isInteger(w) && w >= 1 && w <= weeks; })
         };
-      }).filter(function (c) { return c.name && c.weeks.length; });
-
+      }).filter(function (c) { return c.name && c.weeks.length && Number.isInteger(c.day) && c.day >= 1 && c.day <= 7 &&
+        Number.isInteger(c.start) && Number.isInteger(c.end) && c.start >= 1 && c.end >= c.start && c.end <= periods.length; });
+      if (!imported.length || imported.length !== data.courses.length) { toast("有课程超出节次或周次，请调整后重试"); return; }
+      if (S.settings.startDate !== start) { S.settings.weekOffset = 0; }
+      S.settings.periods = periods;
+      S.settings.startDate = start;
+      S.settings.totalWeeks = mode === "replace" ? weeks : Math.max(weeks, S.settings.totalWeeks);
+      if (data.semesterName) { S.settings.semesterName = data.semesterName; }
       if (mode === "replace") {
         S.courses = imported;
       } else {
+        var beforeCount = S.courses.length;
         var keys = new Set(S.courses.map(Store.courseKey));
         imported.forEach(function (c) {
           if (!keys.has(Store.courseKey(c))) {
@@ -6922,12 +6977,12 @@
         });
       }
       viewWeek = Store.currentWeek(S);
-      markDirty();
-      Store.save(S);
+
+      if (!Store.save(S)) { return; }
       closeTopSheet();
       setTab("timetable");
       renderAll();
-      toast("导入成功，共 " + imported.length + " 条课程");
+      toast("导入成功，写入 " + (mode === "replace" ? imported.length : S.courses.length - beforeCount) + " 条课程");
     });
 
     closeAllSheets();

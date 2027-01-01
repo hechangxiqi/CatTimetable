@@ -1,0 +1,9 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_card" android:orientation="vertical" android:padding="14dp"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_bg">
+    <TextView android:id="@+id/widget_title" android:text="小猫课程表" android:textColor="#395EAB"
+        android:textSize="13sp" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+    <TextView android:id="@+id/widget_courses" android:textSize="15sp" android:textColor="#152D55"
+        android:layout_marginTop="6dp" android:lineSpacingExtra="3dp" android:ellipsize="end"
+        android:layout_width="match_parent" android:layout_height="match_parent"/>
+</LinearLayout>

@@ -146,11 +146,13 @@
     try {
       var raw = localStorage.getItem(LS_KEY);
       if (!raw) {
+        if (historyList().length) { throw Error("Missing state"); }
         var st = defaultState();
         save(st);
         return st;
       }
       var data = JSON.parse(raw);
+      if (!data || !data.settings || !Array.isArray(data.courses)) { throw Error("Invalid state"); }
       var st = normalize(data);
       if (!st.settings.migratedOpacity80) {
         var rawOpacity = data && data.settings ? data.settings.courseOpacity : undefined;
@@ -173,7 +175,13 @@
       }
       return st;
     } catch (e) {
-      return defaultState();
+      var old = historyList()[0];
+      warn("主数据读取失败，" + (old ? "已加载最近备份" : "已暂停写入，请先恢复备份"));
+      if (old) { return normalize(old); }
+      blocked = true;
+      var empty = defaultState();
+      empty.courses = [];
+      return empty;
     }
   }
 
@@ -186,6 +194,8 @@
         semesterName: settings.semesterName || def.settings.semesterName,
         startDate: settings.startDate || def.settings.startDate,
         totalWeeks: clampInt(settings.totalWeeks, 1, 40, 20),
+        reminder: clampInt(settings.reminder, 0, 120, 0),
+        reduceMotion: settings.reduceMotion === true,
         weekOffset: clampInt(settings.weekOffset, -40, 40, 0),
         showWeekend: settings.showWeekend !== false,
         theme: ["auto", "light", "dark", "timed"].indexOf(settings.theme) >= 0 ? settings.theme : "auto",
@@ -288,11 +298,52 @@
     });
   }
 
-  function save(state) {
+  var blocked = false;
+  var historyKey = LS_KEY + ".history";
+  function warn(text) {
+    setTimeout(function () { window.alert(text); }, 0);
+  }
+  function historyList() {
     try {
+      var list = JSON.parse(localStorage.getItem(historyKey) || "[]");
+      return list.filter(function (x) { return x && x.settings && Array.isArray(x.courses); });
+    } catch (e) { return []; }
+  }
+  function snapshot(state) {
+    var cfg = state.settings;
+    return { settings: { startDate: cfg.startDate, totalWeeks: cfg.totalWeeks,
+      weekOffset: cfg.weekOffset || 0, semesterName: cfg.semesterName, periods: cfg.periods },
+      courses: state.courses };
+  }
+  function save(state, recovery) {
+    var previous, oldHistory;
+    try {
+      if (blocked && !recovery) { throw Error("Storage locked"); }
+      var raw = localStorage.getItem(LS_KEY);
+      try { previous = JSON.parse(raw); } catch (ignored) {}
+      if (previous && previous.settings && Array.isArray(previous.courses)) {
+        var item = snapshot(previous);
+        if (JSON.stringify(item) !== JSON.stringify(snapshot(state))) {
+          item.time = Date.now();
+          oldHistory = localStorage.getItem(historyKey);
+          localStorage.setItem(historyKey, JSON.stringify([item].concat(historyList().slice(0, 4))));
+        }
+      }
       localStorage.setItem(LS_KEY, JSON.stringify(state));
+      blocked = false;
     } catch (e) {
-      console.error("save state failed", e);
+      if (oldHistory !== undefined) {
+        try {
+          if (oldHistory === null) { localStorage.removeItem(historyKey); }
+          else { localStorage.setItem(historyKey, oldHistory); }
+        } catch (ignored) {}
+      }
+      if (previous && previous.settings && Array.isArray(previous.courses)) {
+        state.settings = previous.settings;
+        state.courses = previous.courses;
+      }
+      warn("保存失败，请检查存储空间。请先导出备份，再重试。");
+      return false;
     }
     try {
       if (window.AndroidApp && window.AndroidApp.saveCourseData) {
@@ -301,13 +352,16 @@
           totalWeeks: state.settings.totalWeeks,
           weekOffset: state.settings.weekOffset || 0,
           periods: state.settings.periods,
+          reminder: state.settings.reminder || 0,
+          vacationMode: !!state.settings.vacationMode,
           calendarAutoSync: state.settings.calendarAutoSync === true,
           courses: state.courses
         }));
       }
     } catch (e) {
-      console.error("bridge sync failed", e);
+      warn("课表已保存，系统日历或桌面组件更新失败。");
     }
+    return true;
   }
 
   function derivedWeek(state, nowDate) {
@@ -315,7 +369,7 @@
     if (!start) { return 1; }
     var now = nowDate || new Date();
     var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    var diffDays = Math.floor((today.getTime() - start.getTime()) / 86400000);
+    var diffDays = Math.round((today.getTime() - start.getTime()) / 86400000);
     return Math.floor(diffDays / 7) + 1;
   }
 
@@ -332,7 +386,7 @@
   function weekStart(state, week) {
     var start = parseDate(state.settings.startDate) || mondayOf(new Date());
     var d = new Date(start.getTime());
-    d.setDate(d.getDate() + (week - 1) * 7);
+    d.setDate(d.getDate() + (week - 1 - (Number(state.settings.weekOffset) || 0)) * 7);
     return d;
   }
 
@@ -453,6 +507,8 @@
     defaultState: defaultState,
     load: load,
     save: save,
+    historyList: historyList,
+    snapshot: snapshot,
     currentWeek: currentWeek,
     derivedWeek: derivedWeek,
     weekStart: weekStart,

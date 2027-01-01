@@ -253,7 +253,7 @@ public class MainActivity extends android.app.Activity {
 
         @JavascriptInterface
         public String getVersion() {
-            return "1.0.3";
+            return "1.1.0";
         }
 
         @JavascriptInterface
@@ -335,7 +335,15 @@ public class MainActivity extends android.app.Activity {
 
         @JavascriptInterface
         public void saveCourseData(final String json) {
+            org.json.JSONObject old = CourseData.read(MainActivity.this);
             CourseData.save(MainActivity.this, json);
+            if (!old.toString().equals(json)) {
+                TimetableWidget.refresh(MainActivity.this);
+                if (old.optBoolean("calendarAutoSync") && CourseData.isAutoEnabled(MainActivity.this)) {
+                    CourseData.setLastSyncMonday(MainActivity.this, "");
+                    SyncScheduler.onAppStart(MainActivity.this);
+                }
+            }
         }
 
         @JavascriptInterface

@@ -6,6 +6,8 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.ContentResolver;
+import android.content.ContentProviderOperation;
+import java.util.ArrayList;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -42,7 +44,7 @@ public class SyncEngine {
             JSONArray periods = data.optJSONArray("periods");
 
             int week = currentWeek(base, totalWeeks, weekOffset);
-            Calendar monday = mondayOfWeek(base, week);
+            Calendar monday = mondayOfWeek(base, week - weekOffset);
             long startMs = monday.getTimeInMillis();
             Calendar nextMonday = (Calendar) monday.clone();
             nextMonday.add(Calendar.DAY_OF_MONTH, 7);
@@ -61,18 +63,17 @@ public class SyncEngine {
             ContentResolver cr = ctx.getContentResolver();
             Uri events = CalendarContract.Events.CONTENT_URI;
             String calCond = CalendarContract.Events.CALENDAR_ID + "=?";
-            try {
-                cr.delete(events, calCond + " AND " + CalendarContract.Events.DTSTART + "<?",
-                        new String[]{String.valueOf(calId), String.valueOf(startMs)});
-                cr.delete(events, calCond + " AND " + CalendarContract.Events.DTSTART + ">=? AND "
-                                + CalendarContract.Events.DTSTART + "<?",
-                        new String[]{String.valueOf(calId), String.valueOf(startMs), String.valueOf(endMs)});
-            } catch (SecurityException e) {
-                fail(ctx, notifyOnFailure, "未获得日历读写权限，本次同步未执行");
-                return "no_permission";
+            ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+            ops.add(ContentProviderOperation.newDelete(events)
+                    .withSelection(calCond + " AND dtstart>=? AND dtstart<? AND description LIKE ?",
+                            new String[]{String.valueOf(calId), String.valueOf(startMs),
+                                    String.valueOf(endMs), "%由小猫课程表自动同步"}).build());
+            int count = 0;
+            if (week >= 1 && week <= totalWeeks && !data.optBoolean("vacationMode", false)) {
+                count = insertCourses(ops, calId, courses, periods, monday, week,
+                        clamp(data.optInt("reminder", 0), 0, 120));
             }
-
-            int count = insertCourses(cr, calId, courses, periods, monday, week);
+            cr.applyBatch(CalendarContract.AUTHORITY, ops);
             CourseData.setLastSyncMonday(ctx, isoDate(monday));
             return "ok:" + count;
         } catch (SecurityException e) {
@@ -94,14 +95,14 @@ public class SyncEngine {
             }
             int totalWeeks = Math.max(1, data.optInt("totalWeeks", 20));
             int weekOffset = clamp(data.optInt("weekOffset", 0), -40, 40);
-            return isoDate(mondayOfWeek(base, currentWeek(base, totalWeeks, weekOffset)));
+            return isoDate(mondayOfWeek(base, currentWeek(base, totalWeeks, weekOffset) - weekOffset));
         } catch (Exception e) {
             return "";
         }
     }
 
-    private static int insertCourses(ContentResolver cr, long calId, JSONArray courses,
-                                     JSONArray periods, Calendar monday, int week) {
+    private static int insertCourses(ArrayList<ContentProviderOperation> ops, long calId, JSONArray courses,
+                                     JSONArray periods, Calendar monday, int week, int reminder) throws Exception {
         int count = 0;
         for (int i = 0; i < courses.length(); i++) {
             JSONObject course = courses.optJSONObject(i);
@@ -124,7 +125,7 @@ public class SyncEngine {
                 e.set(Calendar.HOUR_OF_DAY, et[0]);
                 e.set(Calendar.MINUTE, et[1]);
                 if (e.getTimeInMillis() <= s.getTimeInMillis()) {
-                    e.add(Calendar.HOUR_OF_DAY, 1);
+                    throw new IllegalArgumentException("作息结束时间必须晚于开始时间");
                 }
 
                 String teacher = course.optString("teacher", "");
@@ -137,19 +138,26 @@ public class SyncEngine {
                 cv.put(CalendarContract.Events.EVENT_LOCATION, course.optString("location", ""));
                 cv.put(CalendarContract.Events.DESCRIPTION, description);
                 cv.put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().getID());
-                cv.put(CalendarContract.Events.HAS_ALARM, 0);
-                Uri u = cr.insert(CalendarContract.Events.CONTENT_URI, cv);
-                if (u != null) {
-                    count++;
+                cv.put(CalendarContract.Events.HAS_ALARM, reminder > 0 ? 1 : 0);
+                int eventIndex = ops.size();
+                ops.add(ContentProviderOperation.newInsert(CalendarContract.Events.CONTENT_URI)
+                        .withValues(cv).build());
+                if (reminder > 0) {
+                    ops.add(ContentProviderOperation.newInsert(CalendarContract.Reminders.CONTENT_URI)
+                            .withValueBackReference(CalendarContract.Reminders.EVENT_ID, eventIndex)
+                            .withValue(CalendarContract.Reminders.MINUTES, reminder)
+                            .withValue(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
+                            .build());
                 }
+                count++;
             } catch (Exception e) {
-                Log.w(TAG, "insert event failed", e);
+                throw new IllegalArgumentException("课程无法同步", e);
             }
         }
         return count;
     }
 
-    private static boolean containsWeek(JSONArray weeks, int week) {
+    static boolean containsWeek(JSONArray weeks, int week) {
         if (weeks == null) {
             return false;
         }
@@ -192,7 +200,7 @@ public class SyncEngine {
         return new int[]{defHour, defMin};
     }
 
-    private static int[] parseDate(String iso) {
+    static int[] parseDate(String iso) {
         try {
             String[] parts = iso.split("-");
             if (parts.length != 3) {
@@ -217,7 +225,7 @@ public class SyncEngine {
         return c;
     }
 
-    private static int currentWeek(int[] base, int totalWeeks, int weekOffset) {
+    static int currentWeek(int[] base, int totalWeeks, int weekOffset) {
         Calendar start = calendarAt(base);
         Calendar today = Calendar.getInstance();
         today.set(Calendar.HOUR_OF_DAY, 0);
@@ -227,12 +235,6 @@ public class SyncEngine {
         long diff = today.getTimeInMillis() - start.getTimeInMillis();
         long days = Math.round(diff / 86400000.0);
         int week = (int) Math.floor(days / 7.0) + 1 + weekOffset;
-        if (week < 1) {
-            week = 1;
-        }
-        if (week > totalWeeks) {
-            week = totalWeeks;
-        }
         return week;
     }
 
