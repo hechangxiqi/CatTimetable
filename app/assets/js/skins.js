@@ -2,6 +2,10 @@
   "use strict";
 
   var LINE = {
+    sync: '<path d="M20.5 10a8.5 8.5 0 00-14.3-4L3.5 9M3.5 4v5h5M3.5 14a8.5 8.5 0 0014.3 4l2.7-3m0 5v-5h-5"/>',
+    bell: '<path d="M6 10a6 6 0 0112 0c0 3 1 5 2 6v1H4v-1c1-1 2-3 2-6zM10 20a2.5 2.5 0 004 0"/>',
+    device: '<rect x="5.5" y="2.5" width="13" height="19" rx="3"/><path d="M10.5 18.5h3"/>',
+    cloud: '<path d="M7 18h10a4.5 4.5 0 00.5-9A6.5 6.5 0 005 10a4 4 0 002 8Z"/>',
     tabTimetable: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 9.5h17M8 3.5v3M16 3.5v3"/><path d="M7 13h3M14 13h3M7 16.6h3M14 16.6h3"/>',
     tabToday: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
     tabMe: '<circle cx="12" cy="8" r="3.6"/><path d="M4.8 19.4c1.2-3.2 4-4.8 7.2-4.8s6 1.6 7.2 4.8"/>',
@@ -16,6 +20,10 @@
     info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.2"/>'
   };
   var PIXEL = {
+    sync: '<path d="M4 5v5h5M4 10l5-5h8v2h2v2h1m0 10v-5h-5m5 0l-5 5H7v-2H5v-2H4"/>',
+    bell: '<path d="M4 17v-3h2V8h2V5h8v3h2v6h2v3H4zm6 3h4"/>',
+    device: '<path d="M6 3h12v18H6zm4 15h4"/>',
+    cloud: '<path d="M3 17v-6h3V8h3V5h6v3h2v3h4v6z"/>',
     tabTimetable: '<path d="M5 5h14v15H5z"/><path d="M5 10h14M8 3v3M15 3v3"/><path d="M8 13h2M12 13h2M16 13h1M8 17h2M12 17h2"/>',
     tabToday: '<path d="M9 4h6v2h3v3h2v6h-2v3h-3v2H9v-2H6v-3H4V9h2V6h3z"/><path d="M12 8v4h3"/>',
     tabMe: '<path d="M9 5h6v5H9z"/><path d="M5 20v-5h14v5"/>',

@@ -2346,6 +2346,12 @@ html.no-anim * {
 
 /* 我的-深色模式分段滑块 */
 .me-row.theme-row:active { transform: none; opacity: 1; }
+@media (max-width: 380px) {
+  .me-row.theme-row { flex-wrap: wrap; gap: 8px; }
+  .me-row.theme-row .me-row-main { min-width: 90px; }
+  .me-row.theme-row #themeSeg { width: 100%; }
+  .me-row.theme-row #themeSeg button { flex: auto; white-space: nowrap; padding: 7px 4px; }
+}
 #themeSeg, .theme-slider { position: relative; touch-action: pan-y; }
 .theme-slider .seg-thumb {
   position: absolute;

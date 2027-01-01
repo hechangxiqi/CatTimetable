@@ -20,16 +20,16 @@ public class CourseData {
         return ctx.getSharedPreferences(PREFS_SYNC, Context.MODE_PRIVATE);
     }
 
-    public static void save(Context ctx, String json) {
+    public static boolean save(Context ctx, String json) {
         if (json == null || json.isEmpty()) {
-            return;
+            return false;
         }
         try {
             new JSONObject(json);
         } catch (Exception e) {
-            return;
+            return false;
         }
-        prefs(ctx).edit().putString(KEY_JSON, json).apply();
+        return prefs(ctx).edit().putString(KEY_JSON, json).commit();
     }
 
     public static JSONObject read(Context ctx) {
@@ -42,15 +42,6 @@ public class CourseData {
 
     public static boolean isAutoEnabled(Context ctx) {
         return read(ctx).optBoolean("calendarAutoSync", false);
-    }
-
-    public static void setAutoEnabled(Context ctx, boolean enabled) {
-        JSONObject data = read(ctx);
-        try {
-            data.put("calendarAutoSync", enabled);
-        } catch (Exception ignored) {
-        }
-        prefs(ctx).edit().putString(KEY_JSON, data.toString()).apply();
     }
 
     public static String getLastSyncMonday(Context ctx) {

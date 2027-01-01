@@ -69,8 +69,8 @@ if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed: $LASTEXITCODE" }
   -A (Join-Path $app 'assets') `
   --min-sdk-version 23 `
   --target-sdk-version 34 `
-  --version-code 187 `
-  --version-name '1.1.0' `
+  --version-code 190 `
+  --version-name '1.2.2' `
   $compiled 2>&1 | Out-String | Write-Output
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed: $LASTEXITCODE" }
 

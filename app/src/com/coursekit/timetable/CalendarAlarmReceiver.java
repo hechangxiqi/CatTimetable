@@ -8,10 +8,9 @@ public class CalendarAlarmReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        String action = intent == null ? null : intent.getAction();
-        if (SyncScheduler.ACTION_WEEKLY_SYNC.equals(action)) {
+        SyncScheduler.scheduleNext(context);
+        if (CourseData.isAutoEnabled(context)) {
             final PendingResult result = goAsync();
-            SyncScheduler.scheduleNext(context);
             final Context app = context.getApplicationContext();
             new Thread(new Runnable() {
                 @Override
@@ -23,8 +22,6 @@ public class CalendarAlarmReceiver extends BroadcastReceiver {
                     }
                 }
             }).start();
-        } else {
-            SyncScheduler.scheduleNext(context);
         }
     }
 }

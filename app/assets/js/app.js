@@ -203,6 +203,7 @@
     var id = sheetStack.pop();
     if (!id) { return; }
     $(id).classList.remove("show");
+    if (id === "sheet-cal-picker") { CalendarPanel.pickerClosed(); }
     if (!sheetStack.length) {
       $("backdrop").classList.remove("show");
     } else {
@@ -2984,6 +2985,12 @@
         clearTimeout(switchTimer);
         switchTimer = null;
       }
+      if (opts.onSelect) {
+        if (btn.classList.contains("active")) { updateThemeThumb(true, seg); return; }
+        opts.onSelect(val);
+        updateThemeThumb(true, seg, true);
+        return;
+      }
       var currentVal = key === "theme" ? (S.settings.theme || "auto") : S.settings[key];
       if (val === currentVal) {
         updateThemeThumb(false, seg);
@@ -3130,16 +3137,6 @@
     });
   }
 
-  function updateCalendarRowUI() {
-    var on = !!S.settings.calendarAutoSync;
-    var sw = $("calSwitch");
-    if (sw) { sw.classList.toggle("on", on); }
-    var sub = $("calSub") || document.querySelector("#meRowCalendar .me-row-sub");
-    if (sub) {
-      sub.textContent = on ? "已开启 · 每周一 01:00 自动写入系统日历" : "已关闭 · 每周一 01:00 自动写入系统日历";
-    }
-  }
-
   function renderMe() {
     var themeMode = S.settings.theme;
 
@@ -3160,22 +3157,20 @@
       '<button data-theme-mode="light" class="' + (themeMode === "light" ? "active" : "") + '">浅色</button>' +
       '<button data-theme-mode="dark" class="' + (themeMode === "dark" ? "active" : "") + '">深色</button>' +
       '<button data-theme-mode="timed" class="' + (themeMode === "timed" ? "active" : "") + '">定时</button></div></div>';
-    var calOn = !!S.settings.calendarAutoSync;
-    html += '<div class="me-row cal-row" id="meRowCalendar"><div class="me-row-icon">' + ICONS.book + '</div>' +
-      '<div class="me-row-main"><div class="me-row-title">每周一凌晨自动同步日历</div>' +
-      '<div class="me-row-sub" id="calSub">' + (calOn ? "已开启 · 每周一 01:00 自动写入系统日历" : "已关闭 · 每周一 01:00 自动写入系统日历") + "</div></div>" +
-      '<button class="switch' + (calOn ? " on" : "") + '" id="calSwitch" aria-label="每周一凌晨自动同步日历"></button></div>';
+    html += rowItem("book", "日历同步与导出", S.settings.calendarAutoSync
+      ? "自动同步已开启 · " + (S.settings.calendar.target === "local" ? "本地日历" : "指定日历")
+      : "本地日历 · Google 日历 · ICS 文件", "meRowCalendar");
     html += rowItem("info", "学期管理与统计", "切换课表 · 查看冲突 · 日历提醒 · 减少动效", "meTools");
     html += rowItem("info", "备份与恢复", "导出完整数据 / 粘贴 JSON 恢复课程与学期", "meRowBackup");
-  html += rowItem("info", "更新日志", "v1.1.0 · 课表管理与数据保护", "meRowChangelog");
-  html += rowItem("info", "关于", "小猫课程表 v1.1.0 · 制作人：鹤唱曦凄", "meRowAbout");
+  html += rowItem("info", "更新日志", "v1.2.2 · 统一日历设置样式", "meRowChangelog");
+  html += rowItem("info", "关于", "小猫课程表 v1.2.2 · 制作人：鹤唱曦凄", "meRowAbout");
     html += "</div>";
 
     var modeNote = S.settings.vacationMode ? "假期模式已开启" : (S.settings.focusMode ? "专注模式已开启" : "");
     if (modeNote) {
       html += '<div class="about-text" style="padding-bottom:4px">当前：' + esc(modeNote) + '</div>';
     }
-    html += '<div class="about-text">所有课表数据仅保存在本机，无需联网即可使用。从文件导入课表在你的手机内完成解析，App 不会上传你的数据。</div>';
+    html += '<div class="about-text">课表默认保存在本机。选择账户日历后，所选内容可由系统同步到对应账户。</div>';
     html += '<div class="credit-text">制作人：鹤唱曦凄</div>';
 
     $("meScroll").innerHTML = html;
@@ -3196,6 +3191,16 @@
       meRowFileImport: openFileImportSheet,
       meRowStyle: openStyleSheet,
       meRowBackup: openBackupSheet,
+      meRowCalendar: function () {
+        openSheet("sheet-calendar");
+        CalendarPanel.show(S, withCalendarPermission, renderMe, toast, {
+          open: function () { openSheet("sheet-cal-picker"); },
+          close: function () { if (sheetStack[sheetStack.length-1] === "sheet-cal-picker") closeTopSheet(); },
+          groups: bindStyleGroups,
+          bind: bindSegSlider,
+          align: updateThemeThumb
+        });
+      },
       meTools: function () {
         TimetableTools.show(S, function () {
           viewWeek = Store.currentWeek(S);
@@ -3214,41 +3219,6 @@
     updateThemeThumb(false);
     bindSegSlider($("themeSeg"), { valueAttr: "themeMode", key: "theme", kind: "theme" });
 
-    var calRow = $("meRowCalendar");
-    if (calRow) {
-      calRow.addEventListener("click", function () {
-        if (!calendarSupported()) { toast("当前环境不支持系统日历"); return; }
-        if (S.settings.calendarAutoSync) {
-          S.settings.calendarAutoSync = false;
-          if (!Store.save(S)) { return; }
-          setAutoSync(false);
-          updateCalendarRowUI();
-          toast("已关闭每周自动同步日历");
-          return;
-        }
-        withCalendarPermission(function (granted) {
-          if (!granted) { toast("未获得日历权限，无法开启"); return; }
-          S.settings.calendarAutoSync = true;
-          if (!Store.save(S)) { return; }
-          updateCalendarRowUI();
-          var res = String(setAutoSync(true));
-          if (res === "no_permission") {
-            S.settings.calendarAutoSync = false;
-            if (!Store.save(S)) { return; }
-            updateCalendarRowUI();
-            toast(calendarMsg(res));
-            return;
-          }
-          if (res.indexOf("ok:") === 0) {
-            toast("已开启，本周已同步 " + res.slice(3) + " 个日程，每周一凌晨自动更新");
-          } else if (res === "no_data") {
-            toast("已开启每周一凌晨自动同步日历");
-          } else {
-            toast(calendarMsg(res));
-          }
-        });
-      });
-    }
   }
 
   function startJwImport() {
@@ -3540,13 +3510,39 @@
     try { return JSON.parse(localStorage.getItem("ct.style.groups") || "{}") || {}; } catch (e) { return {}; }
   }
 
-  function styleGroupOpen(id, title, defaultOpen) {
-    var st = styleGroupsState();
-    var open = st[id] !== undefined ? !!st[id] : !!defaultOpen;
+  function styleGroupOpen(id, title, open) {
     return '<div class="style-group' + (open ? " open" : "") + '" data-group="' + id + '">' +
       '<button class="style-group-head" data-group="' + id + '"><span>' + esc(title) + '</span>' +
       '<span class="style-group-arrow">' + (open ? "▾" : "▸") + "</span></button>" +
       '<div class="style-group-body">';
+  }
+
+  function bindStyleGroups(body) {
+    var saved = styleGroupsState();
+    body.querySelectorAll(".style-group-head").forEach(function (head) {
+      var group = head.closest(".style-group");
+      var id = group.dataset.group;
+      function setOpen(open) {
+        group.classList.toggle("open", open);
+        head.setAttribute("aria-expanded", String(open));
+        var arrow = head.querySelector(".style-group-arrow");
+        if (arrow) arrow.textContent = open ? "▾" : "▸";
+      }
+      setOpen(saved[id] !== undefined ? !!saved[id] : group.classList.contains("open"));
+      head.onclick = function () {
+        var open = !group.classList.contains("open");
+        setOpen(open);
+        var st = styleGroupsState();
+        st[id] = open;
+        try { localStorage.setItem("ct.style.groups", JSON.stringify(st)); } catch (e) { }
+        if (open) {
+          group.querySelectorAll(".seg.theme-slider").forEach(function (seg) {
+            updateThemeThumb(false, seg);
+          });
+        }
+      };
+    });
+    animateStyleEntrance(body);
   }
 
   function styleGroupClose() {
@@ -5359,10 +5355,8 @@
     openSheet("sheet-my-style");
   }
 
-  function animateStyleEntrance() {
+  function animateStyleEntrance(body) {
     if (prefersReducedMotion()) { return; }
-    var body = $("styleBody");
-    if (!body) { return; }
     var groups = Array.prototype.filter.call(body.children, function (el) {
       return el.classList && (el.classList.contains("style-group") || el.classList.contains("style-section"));
     });
@@ -5531,8 +5525,8 @@
     html += styleGroupClose();
 
     $("styleBody").innerHTML = html;
+    bindStyleGroups($("styleBody"));
     $("styleBody").scrollTop = scrollTop;
-    animateStyleEntrance();
     var panelThemeSeg = $("styleBody").querySelector('.seg[data-key="theme"]');
     if (panelThemeSeg) {
       updateThemeThumb(false, panelThemeSeg);
@@ -5791,20 +5785,6 @@
       });
     });
 
-    $("styleBody").querySelectorAll(".style-group-head").forEach(function (head) {
-      head.addEventListener("click", function () {
-        var group = head.closest(".style-group");
-        if (!group) { return; }
-        var openNow = !group.classList.contains("open");
-        group.classList.toggle("open", openNow);
-        var arrow = head.querySelector(".style-group-arrow");
-        if (arrow) { arrow.textContent = openNow ? "▾" : "▸"; }
-        var st = styleGroupsState();
-        st[group.dataset.group] = openNow;
-        try { localStorage.setItem("ct.style.groups", JSON.stringify(st)); } catch (e) { }
-      });
-    });
-
     $("openMyStyleBtn").addEventListener("click", openMyStyleSheet);
 
     var resetArmedAt = 0;
@@ -5831,6 +5811,19 @@
   // ============ 更新日志 ============
   function openChangelog() {
     var LOG = [
+      { v: "v1.2.2", d: "2027-01-01", items: [
+        "日历设置沿用「个性化」的折叠分组、单列勾选框和按钮，保存与同步随页面滚动",
+        "切换日历和提醒时可点整行选择。读取账户期间不再短暂显示日历不可用"
+      ] },
+      { v: "v1.2.1", d: "2027-01-01", items: [
+        "日历与提醒改用应用内选择面板，修复小米日历名称显示，账户信息部分隐藏",
+        "同步范围支持拖动，保存与同步增加独立反馈，减少重复操作和页面闪动"
+      ] },
+      { v: "v1.2.0", d: "2027-01-01", items: [
+        "可选择手机上的 Google 或其他可写日历，支持立即同步、每周同步和课表变更后更新",
+        "支持本周、本周及下周、整个学期，可选择考试、地点、教师和课前提醒",
+        "新增 ICS 文件导出，无需日历权限。可单独清理所选日历中本机标记的日程"
+      ] },
       { v: "v1.1.0", d: "2027-01-01", items: [
         "新增学期管理、课程统计、冲突提示、单次调课与停课、桌面组件",
         "新增最近五次课表自动备份、系统日历提醒和减少动效选项",
@@ -6569,17 +6562,17 @@
     html += '<div class="about-hero">' +
       '<img class="about-logo" src="img/cat-avatar.png" alt="小猫课程表">' +
       '<div class="about-name">小猫课程表</div>' +
-      '<div class="about-ver">版本 1.1.0</div>' +
+      '<div class="about-ver">版本 1.2.2</div>' +
       "</div>";
     html += '<div class="about-card">' +
       '<div class="about-row"><span>制作人</span><b>鹤唱曦凄</b></div>' +
-      '<div class="about-row"><span>版本号</span><b>v1.1.0（versionCode 187）</b></div>' +
+      '<div class="about-row"><span>版本号</span><b>v1.2.2（versionCode 190）</b></div>' +
       '<div class="about-row"><span>数据存储</span><b>纯本地 · 无需联网</b></div>' +
       '<div class="about-row"><span>特色主题</span><b>3 套深度换肤</b></div>' +
       '<div class="about-row"><span>文件导入</span><b>HTML / CSV / XLSX</b></div>' +
       '<div class="about-row"><span>课表能力</span><b>周次 / 单双周 / 一屏展示</b></div>' +
       "</div>";
-    html += '<div class="about-desc">小猫课程表——一款本地优先的课程表应用：支持从文件导入课表、周课表管理、作息时间自定义、深色模式与 3 套特色换肤。所有课表数据仅保存在本机。</div>';
+    html += '<div class="about-desc">小猫课程表——一款本地优先的课程表应用：支持从文件导入课表、周课表管理、作息时间自定义、深色模式与 3 套特色换肤。课表默认保存在本机，可按需同步到指定日历。</div>';
     html += '<div class="about-card fb-card">' +
       '<div class="fb-title">反馈与建议</div>' +
       '<div class="fb-sub">遇到 Bug 或有建议？欢迎通过下面任一渠道告诉我。反馈里请别写学号、密码等隐私。</div>' +
@@ -6643,7 +6636,7 @@
   }
 
   function buildDiagnosticsText() {
-    var ver = "1.1.0";
+    var ver = "1.2.2";
     try { if (window.AndroidApp && window.AndroidApp.getVersion) { ver = window.AndroidApp.getVersion(); } } catch (e) { }
     var info = {};
     try {
@@ -6993,7 +6986,7 @@
   var pendingCalendarCb = null;
 
   function calendarSupported() {
-    return !!(window.AndroidApp && typeof AndroidApp.setAutoSync === "function");
+    return !!(window.AndroidApp && typeof AndroidApp.calendarTask === "function");
   }
 
   window.__onCalendarPermissionResult = function (granted) {
@@ -7024,25 +7017,6 @@
     }
     pendingCalendarCb = cb;
     AndroidApp.requestCalendarPermission();
-  }
-
-  function calendarMsg(res) {
-    res = String(res || "");
-    if (res.indexOf("ok:") === 0) {
-      return "已同步本周 " + res.slice(3) + " 个日程到「小猫课程表」日历";
-    }
-    if (res === "no_calendar") { return "无法创建「小猫课程表」日历，请检查系统日历"; }
-    if (res === "no_permission") { return "未获得日历读写权限，请重试并允许"; }
-    if (res === "no_data") { return "暂无课程数据，开启后将在每周一自动同步"; }
-    return "日历同步失败：" + res;
-  }
-
-  function setAutoSync(enabled) {
-    try {
-      return AndroidApp.setAutoSync(enabled);
-    } catch (e) {
-      return "error:" + e.message;
-    }
   }
 
   // ============ Android 集成 ============

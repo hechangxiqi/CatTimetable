@@ -1,0 +1,30 @@
+/* Use the same sheet, sections, check rows and buttons as 个性化. */
+#calDirty { color:var(--text-2); font-size:12px; margin-right:12px; }
+#calTarget, #calReminder {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+}
+#calTargetTitle { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#calSwitch, .cal-arrow { flex:none; color:var(--text-2); font-size:13px; }
+#calPrivacy.warn, #calPickHint.warn { color:var(--danger); }
+#calSettings .style-seg-row { flex-wrap:wrap; gap:8px; }
+#calDates { margin-top:0; }
+#calLast, #calChoices { overflow-wrap:anywhere; }
+#calBody .check-row input, #calChoices input { flex:none; }
+#calClear { background:var(--danger-weak); color:var(--danger); }
+#calRefresh[hidden] { display:none; }
+#calChoices .form-tip { display:block; margin-top:2px; }
+#calMessage {
+  position:absolute; bottom:calc(22px + var(--nav-inset, 0px)); left:50%; transform:translateX(-50%);
+  color:#fff; background:#232731ed; border-radius:13px; font-size:13px; line-height:1.5;
+  width:max-content; max-width:86%; padding:10px 16px; box-shadow:var(--shadow); text-align:center;
+  pointer-events:none; z-index:3; overflow-wrap:anywhere;
+}
+#calMessage:empty { display:none; }
+#calMessage.cal-error { background:#85303f; }
+#calShade {
+  position:fixed; inset:0; background:rgba(10,14,25,.34); opacity:0; pointer-events:none;
+  z-index:41; transition:opacity .2s;
+}
+/* Prevent the checkboxes underneath the second sheet from showing through. */
+#sheet-cal-picker { z-index:42; max-height:78vh; backdrop-filter:blur(8px); }
+#sheet-cal-picker.show + #calShade { opacity:1; pointer-events:auto; }

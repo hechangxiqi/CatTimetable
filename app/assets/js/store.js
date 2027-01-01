@@ -135,6 +135,7 @@
         vacationMode: false,
         examMode: false,
         calendarAutoSync: false,
+        calendar: calendarOptions(),
         nickname: "",
         periods: defaultPeriods()
       },
@@ -242,6 +243,7 @@
         vacationMode: settings.vacationMode === true,
         examMode: settings.examMode === true,
         calendarAutoSync: settings.calendarAutoSync === true,
+        calendar: calendarOptions(settings.calendar),
         nickname: String(settings.nickname || "").slice(0, 12),
         periods: normalizePeriods(settings.periods)
       },
@@ -315,7 +317,24 @@
       weekOffset: cfg.weekOffset || 0, semesterName: cfg.semesterName, periods: cfg.periods },
       courses: state.courses };
   }
-  function save(state, recovery) {
+  function calendarOptions(raw) {
+    var o = raw || {};
+    return {
+      target: typeof o.target === "string" && o.target ? o.target : "local",
+      range: ["week", "fortnight", "term"].indexOf(o.range) >= 0 ? o.range : "week",
+      name: o.name !== false, room: o.room !== false, teacher: o.teacher !== false, exams: o.exams === true
+    };
+  }
+  function calendarData(state) {
+    var cfg = state.settings;
+    return {
+      startDate: cfg.startDate, totalWeeks: cfg.totalWeeks, weekOffset: cfg.weekOffset || 0,
+      periods: cfg.periods, reminder: cfg.reminder || 0, vacationMode: !!cfg.vacationMode,
+      calendarAutoSync: cfg.calendarAutoSync === true, calendar: calendarOptions(cfg.calendar),
+      courses: state.courses
+    };
+  }
+  function save(state, recovery, configuring) {
     var previous, oldHistory;
     try {
       if (blocked && !recovery) { throw Error("Storage locked"); }
@@ -347,18 +366,17 @@
     }
     try {
       if (window.AndroidApp && window.AndroidApp.saveCourseData) {
-        window.AndroidApp.saveCourseData(JSON.stringify({
-          startDate: state.settings.startDate,
-          totalWeeks: state.settings.totalWeeks,
-          weekOffset: state.settings.weekOffset || 0,
-          periods: state.settings.periods,
-          reminder: state.settings.reminder || 0,
-          vacationMode: !!state.settings.vacationMode,
-          calendarAutoSync: state.settings.calendarAutoSync === true,
-          courses: state.courses
-        }));
+        var json = JSON.stringify(calendarData(state));
+        var written = configuring ? AndroidApp.configureCalendar(json) : AndroidApp.saveCourseData(json);
+        if (written === false) { throw Error("native save"); }
       }
     } catch (e) {
+      if (configuring && previous) {
+        state.settings = previous.settings;
+        try { localStorage.setItem(LS_KEY, raw); } catch (ignored) {}
+        warn("未能保存日历设置，请检查存储空间后重试。");
+        return false;
+      }
       warn("课表已保存，系统日历或桌面组件更新失败。");
     }
     return true;
@@ -507,6 +525,7 @@
     defaultState: defaultState,
     load: load,
     save: save,
+    calendarData: calendarData,
     historyList: historyList,
     snapshot: snapshot,
     currentWeek: currentWeek,

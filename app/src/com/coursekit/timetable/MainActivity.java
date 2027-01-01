@@ -46,6 +46,9 @@ import java.util.zip.ZipInputStream;
 
 public class MainActivity extends android.app.Activity {
 
+    private static final int REQ_ICS = 2002;
+    private String pendingIcs;
+    private int pendingIcsRequest;
     private static final int REQ_IMPORT = 1001;
     private static final int REQ_FILE_CHOOSER = 2001;
     private static final int REQ_CALENDAR = 3001;
@@ -95,6 +98,21 @@ public class MainActivity extends android.app.Activity {
         settings.setTextZoom(100);
 
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onJsConfirm(WebView view, String url, String message, android.webkit.JsResult result) {
+                if (!"file:///android_asset/index.html".equals(url)) return false;
+                if (isFinishing() || isDestroyed()) { result.cancel(); return true; }
+                int style = darkTheme ? android.R.style.Theme_Material_Dialog_Alert
+                        : android.R.style.Theme_Material_Light_Dialog_Alert;
+                new android.app.AlertDialog.Builder(MainActivity.this, style)
+                        .setTitle(R.string.app_name)
+                        .setMessage(message)
+                        .setNegativeButton("取消", (dialog, which) -> result.cancel())
+                        .setPositiveButton("确定", (dialog, which) -> result.confirm())
+                        .setOnCancelListener(dialog -> result.cancel()).show();
+                return true;
+            }
+
             @Override
             public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
                 android.util.Log.d("WebViewConsole", message.message() + " @" + message.lineNumber()
@@ -174,7 +192,7 @@ public class MainActivity extends android.app.Activity {
         });
 
         webView.loadUrl("file:///android_asset/index.html");
-        SyncScheduler.onAppStart(this);
+        // The web app refreshes CourseData before requesting a catch-up.
     }
 
     private void sendNavInset(int px) {
@@ -253,7 +271,7 @@ public class MainActivity extends android.app.Activity {
 
         @JavascriptInterface
         public String getVersion() {
-            return "1.1.0";
+            return "1.2.2";
         }
 
         @JavascriptInterface
@@ -334,16 +352,74 @@ public class MainActivity extends android.app.Activity {
         }
 
         @JavascriptInterface
-        public void saveCourseData(final String json) {
-            org.json.JSONObject old = CourseData.read(MainActivity.this);
-            CourseData.save(MainActivity.this, json);
-            if (!old.toString().equals(json)) {
+        public boolean saveCourseData(String json) {
+            return updateCourseData(json, false);
+        }
+
+        @JavascriptInterface
+        public boolean configureCalendar(String json) {
+            return updateCourseData(json, true);
+        }
+
+        private boolean updateCourseData(String json, boolean explicit) {
+            JSONObject old = CourseData.read(MainActivity.this);
+            if (old.toString().equals(json) && !explicit) return true;
+            if (!CourseData.save(MainActivity.this, json)) return false;
+            try {
                 TimetableWidget.refresh(MainActivity.this);
-                if (old.optBoolean("calendarAutoSync") && CourseData.isAutoEnabled(MainActivity.this)) {
-                    CourseData.setLastSyncMonday(MainActivity.this, "");
+            } catch (RuntimeException widgetError) {
+                android.util.Log.w("CatTimetable", "Widget refresh unavailable");
+            }
+            boolean enabled = CourseData.isAutoEnabled(MainActivity.this);
+            if (enabled) {
+                CourseData.setLastSyncMonday(MainActivity.this, "");
+                if (explicit) {
+                    SyncScheduler.scheduleNext(MainActivity.this);
+                    if (!old.optBoolean("calendarAutoSync")) requestNotificationPermissionOnce();
+                } else {
                     SyncScheduler.onAppStart(MainActivity.this);
                 }
+            } else {
+                SyncScheduler.cancel(MainActivity.this);
             }
+            return true;
+        }
+
+        @JavascriptInterface
+        public String calendarStatus(String target) {
+            return SyncEngine.status(MainActivity.this, target);
+        }
+
+        @JavascriptInterface
+        public void calendarTask(int request, String action, String payload) {
+            final android.content.Context app = getApplicationContext();
+            new Thread(() -> {
+                try {
+                    JSONObject result;
+                    if ("list".equals(action)) {
+                        if (!CalendarSync.hasPermission(app)) throw new SecurityException();
+                        result = new JSONObject().put("targets", CalendarSync.list(app));
+                    } else if ("export".equals(action)) {
+                        long now = System.currentTimeMillis();
+                        CalendarPlan plan = new CalendarPlan(new JSONObject(payload), now, java.util.TimeZone.getDefault(), true);
+                        if (plan.entries.isEmpty()) {
+                            result = SyncEngine.error("所选范围没有课程或考试，可改选整个学期");
+                        } else {
+                            String text = IcsWriter.write(plan, now);
+                            runOnUiThread(() -> chooseIcsFile(request, text));
+                            return;
+                        }
+                    } else if ("sync".equals(action) || "clear".equals(action)) {
+                        result = SyncEngine.manual(app, payload, "clear".equals(action));
+                    } else {
+                        result = SyncEngine.error("未知操作");
+                    }
+                    calendarReply(request, result);
+                } catch (Exception e) {
+                    calendarReply(request, SyncEngine.error("export".equals(action)
+                            ? "导出失败，请检查课程节次、作息和考试时间" : "无法读取日历，请检查权限后刷新"));
+                }
+            }, "calendar-task").start();
         }
 
         @JavascriptInterface
@@ -359,21 +435,6 @@ public class MainActivity extends android.app.Activity {
         @JavascriptInterface
         public void shareCourseFile(final String fileName, final String json) {
             runOnUiThread(() -> doShareCourseFile(fileName, json));
-        }
-
-        @JavascriptInterface
-        public String setAutoSync(boolean enabled) {
-            CourseData.setAutoEnabled(MainActivity.this, enabled);
-            if (!enabled) {
-                SyncScheduler.cancel(MainActivity.this);
-                return "disabled";
-            }
-            requestNotificationPermissionOnce();
-            SyncScheduler.scheduleNext(MainActivity.this);
-            if (!CalendarSync.hasPermission(MainActivity.this)) {
-                return "no_permission";
-            }
-            return SyncEngine.syncNow(MainActivity.this, true);
         }
 
         @JavascriptInterface
@@ -408,6 +469,57 @@ public class MainActivity extends android.app.Activity {
             int mode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
             return mode == Configuration.UI_MODE_NIGHT_YES;
         }
+    }
+
+    private void calendarReply(int request, JSONObject result) {
+        runOnUiThread(() -> {
+            if (!isDestroyed() && webView != null) {
+                webView.evaluateJavascript("window.CalendarPanel && CalendarPanel.receive(" + request + ","
+                        + JSONObject.quote(result.toString()) + ")", null);
+            }
+        });
+    }
+
+    private void chooseIcsFile(int request, String text) {
+        if (isDestroyed() || isFinishing()) return;
+        if (pendingIcs != null) {
+            calendarReply(request, SyncEngine.error("请先完成上一次导出"));
+            return;
+        }
+        try {
+            pendingIcs = text;
+            pendingIcsRequest = request;
+            Intent pick = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("text/calendar").putExtra(Intent.EXTRA_TITLE, "小猫课程表-"
+                            + CalendarPlan.iso(System.currentTimeMillis(), java.util.TimeZone.getDefault()) + ".ics");
+            startActivityForResult(pick, REQ_ICS);
+        } catch (Exception e) {
+            pendingIcs = null;
+            calendarReply(request, SyncEngine.error("无法打开系统文件选择器"));
+        }
+    }
+
+    private void saveIcs(int resultCode, Intent data) {
+        final String text = pendingIcs;
+        final int request = pendingIcsRequest;
+        pendingIcs = null;
+        if (text == null) { toast("页面已重新加载，请再次导出"); return; }
+        Uri uri = data == null ? null : data.getData();
+        if (resultCode != RESULT_OK || uri == null) {
+            calendarReply(request, SyncEngine.error("已取消导出"));
+            return;
+        }
+        new Thread(() -> {
+            try {
+                try (java.io.OutputStream stream = getContentResolver().openOutputStream(uri,"wt")) {
+                    if (stream == null) throw new IOException();
+                    stream.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                calendarReply(request, new JSONObject().put("exported",true));
+            } catch (Exception e) {
+                calendarReply(request, SyncEngine.error("文件保存失败，请更换位置后重试"));
+            }
+        }, "save-ics").start();
     }
 
     private void requestNotificationPermissionOnce() {
@@ -752,6 +864,7 @@ public class MainActivity extends android.app.Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_ICS) { saveIcs(resultCode, data); return; }
         if (requestCode == REQ_FILE_CHOOSER) {
             Uri[] results = null;
             if (resultCode == RESULT_OK && data != null) {

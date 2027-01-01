@@ -47,7 +47,7 @@
     add("h4","本机学期存档");
     add("p","切换前自动存档当前课表。存档仅保存在本机，请另行导出重要学期。","form-tip");
     function switchTo(item, index) {
-      if (!confirm("切换至「" + item.settings.semesterName + "」？开启日历同步时会更新本周日程。")) { return; }
+      if (!confirm("切换至「" + item.settings.semesterName + "」？开启自动同步时将按所选范围更新目标日历。")) { return; }
       var next = list.slice();
       next.unshift(Store.snapshot(state));
       if (!write(next)) { return; }
@@ -76,7 +76,7 @@
       });
     });
     add("h4","系统日历课前提醒");
-    add("p","需开启日历自动同步和系统日历通知。","form-tip");
+    add("p","与「日历同步与导出」共用提醒设置。实际通知由日历应用发送。","form-tip");
     var select = add("select","","form-input");
     [0,5,10,15,20,30,60].forEach(function (n) {
       select.add(new Option(n ? "提前 " + n + " 分钟" : "关闭", n, false, n === (cfg.reminder || 0)));

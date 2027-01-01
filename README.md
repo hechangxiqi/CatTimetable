@@ -4,7 +4,7 @@
 
 **无广告 · 免费 · 开源 · 本地优先**
 
-为东北大学秦皇岛分校同学打造的 Android 课表：一键导入树维 EAMS 课表，简洁画风，功能齐全，数据只存本机。
+为东北大学秦皇岛分校同学打造的 Android 课表：一键导入树维 EAMS 课表，简洁画风，功能齐全，本地优先。
 
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/hechangxiqi/CatTimetable)](https://github.com/hechangxiqi/CatTimetable/releases)
@@ -33,10 +33,10 @@
 ## 为什么是 CatTimetable
 
 - **无广告、无内购**：没有开屏、没有信息流、没有会员套路。
-- **数据只在本机**：没有账号、没有服务器、没有统计 SDK；课表存在本机 localStorage，备份用 JSON，说删就删。
+- **课表默认在本机**：没有账号、没有服务器、没有统计 SDK；课表存在本机 localStorage，备份用 JSON，说删就删。
 - **东秦同学专属**：内置东北大学秦皇岛分校树维 EAMS 一键导课——登录教务 → 解析 → 预览 → 一键导入，不用手动敲一门门课。也收录了 243 所高校的教务入口，可填任意教务网址。
 - **简洁画风**：3 套皮肤（基础渐变 / 像素 / 极简）、12 种主题色与任意取色、背景图 / 图案 / 装饰可随意调。
-- **流畅轻量**：APK 约 380 KB，Android 6.0+ 可用；原生 WebView + 手写 HTML/CSS/JS，无第三方运行时依赖；连鸿蒙的动效也单独打磨过。
+- **流畅轻量**：APK 约 410 KB，Android 6.0+ 可用；原生 WebView + 手写 HTML/CSS/JS，无第三方运行时依赖；连鸿蒙的动效也单独打磨过。
 - **开源（MIT）**：代码就在 GitHub，欢迎 Issue / PR。
 
 ## 功能一览
@@ -75,7 +75,8 @@
 - 外观预设、一键恢复默认
 
 ### 日历与分享
-- 系统日历：把课表写入独立的「小猫课程表」日历；每周一 01:00 自动同步（非精确闹钟，开机 / 改时间后重排、启动补跑）
+- 在「我的 → 日历同步与导出」选择本地日历，或点「切换」查找并选择手机上的 Google / 其他可写日历。可单次写入或开启课表变化后、每周一凌晨自动更新。
+- 可按本周、本周及下周、整个学期导出 ICS。无需日历权限。详见 [日历使用说明](docs/CALENDAR.md)。
 - 分享课表图片、分享课程文件（JSON 全量备份）
 - 备份与恢复：复制文本 / 分享文件 / 粘贴 JSON 恢复
 
@@ -83,7 +84,7 @@
 
 到 [Releases](https://github.com/hechangxiqi/CatTimetable/releases) 下载最新版：
 
-- `CourseTimetable-1.0.3.apk`（versionName 1.0.3 / versionCode 186）
+- 下载最新正式版下的 APK 安装包
 - 需要 **Android 6.0（API 23）及以上**
 - 安装时如系统提示，请允许「安装未知来源应用」
 - 首次启动会自带几门示例课程，可在「我的 → 学期设置」里改开学日期 / 周数，或直接删掉
@@ -104,12 +105,12 @@
 
 ## 隐私与权限
 
-**没有账号、没有服务器、没有广告 / 统计 SDK。** 课表与设置只存在本机 localStorage；教务登录态只在本机 WebView Cookie。
+**没有账号、没有服务器、没有广告 / 统计 SDK。** 默认本机存储。选择账户日历后，系统可能将所选内容同步到云端。教务登录态只在本机 WebView Cookie。
 
 | 权限 | 用途 |
 |---|---|
 | `INTERNET` / `ACCESS_NETWORK_STATE` | 访问你选择的教务系统页面 |
-| `READ_CALENDAR` / `WRITE_CALENDAR` | 仅在开启「每周一凌晨自动同步日历」后写入 / 更新系统日历事件 |
+| `READ_CALENDAR` / `WRITE_CALENDAR` | 列出可写日历，按选择同步或清理应用标记的日程 |
 | `AUTHENTICATE_ACCOUNTS` / `GET_ACCOUNTS` / `READ_SYNC_SETTINGS` / `WRITE_SYNC_SETTINGS` | 在系统中创建本地自建的「小猫课程表」日历账户（空壳同步适配器） |
 | `RECEIVE_BOOT_COMPLETED` | 开机后重新安排每周一的日历同步 |
 | `POST_NOTIFICATIONS` | Android 13+：同步失败等通知（可选） |
@@ -200,6 +201,18 @@ npm test
 
 完整历史见 [CHANGELOG.md](CHANGELOG.md)。
 
+**v1.2.2**
+- 日历设置与「个性化」使用相同的折叠分组和单列勾选框，保存与同步按钮随页面滚动
+
+**v1.2.1**
+- 日历与提醒沿用应用内选择面板，小米日历显示中文，减少重复同步和页面闪动
+
+**v1.2.0**
+- 新增账户日历选择、同步范围、考试与信息选项、增量更新、手动清理和 ICS 导出
+
+**v1.1.0**
+- 新增多学期管理、自动备份、桌面组件和调课功能，修复校周和导入问题
+
 **v1.0.3（2026-12-22）**
 - 个性化 → 外观新增「课程块文字颜色」：自动反色 / 深色字 / 白字 / 自定义
 - 手动选色后全课表所有课程块文字统一，切换深浅主题仍使用所选颜色；可随时切回自动
@@ -232,4 +245,4 @@ npm test
 
 ---
 
-**English**: CatTimetable is a clean, ad-free, open-source Android timetable app made for students at Northeastern University at Qinhuangdao (NEUQ). It imports your EAMS timetable in one click, stores all data locally (no account, no server, no analytics), and offers themes, dark mode, a today view, exam countdowns, calendar sync and HTML/CSV/XLSX file import, calendar sync and JSON backups.
+**English**: CatTimetable is a clean, ad-free, open-source Android timetable app made for students at Northeastern University at Qinhuangdao (NEUQ). It imports your EAMS timetable in one click, stores data locally by default (no account, no server, no analytics), and offers themes, dark mode, a today view, exam countdowns, HTML/CSV/XLSX file import, optional calendar sync, ICS export and JSON backups.

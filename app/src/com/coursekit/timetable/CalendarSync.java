@@ -14,6 +14,11 @@ import android.provider.CalendarContract;
 import android.util.Log;
 
 import java.util.TimeZone;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import android.provider.CalendarContract.Calendars;
 
 public class CalendarSync {
 
@@ -29,8 +34,70 @@ public class CalendarSync {
                 && ctx.checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED;
     }
 
-    public static synchronized long ensureCalendar(Context ctx) {
-        Account account = ensureAccount(ctx);
+    private static String value(String s) { return s == null ? "" : s.trim(); }
+
+    private static final class Target {
+        final long id;
+        final String key, label, accountHint, provider;
+        final boolean google, syncing;
+        Target(Cursor c) {
+            id = c.getLong(0);
+            String type = c.getString(1), account = c.getString(2);
+            // Do not choose a different account if CalendarProvider ever reuses a row id.
+            key = CalendarPlan.id(id + "/" + type + "/" + account + "/" + c.getString(3));
+            google = "com.google".equals(type);
+            String title = value(c.getString(4));
+            String source = (value(type) + " " + title).toLowerCase(java.util.Locale.ROOT);
+            provider = google ? "Google 日历" : source.contains("xiaomi") || source.contains("miui") ? "小米日历"
+                    : source.contains("huawei") ? "华为日历" : source.contains("samsung") ? "三星日历"
+                    : source.contains("oppo") ? "OPPO 日历" : source.contains("vivo") ? "vivo 日历" : "系统日历";
+            String owner = value(account);
+            if (owner.isEmpty() && title.matches("[0-9]{5,}")) owner = title;
+            boolean internal = title.isEmpty() || title.equalsIgnoreCase(owner)
+                    || title.matches("(?i)(@string/|calendar[_\\.-]?display[_\\.-]?name|com\\.).*")
+                    || title.matches("[0-9]{5,}") || title.indexOf('\uFFFD') >= 0;
+            label = internal ? provider : title;
+            accountHint = owner.matches("[0-9]{5,}") ? "尾号 " + owner.substring(owner.length() - 4)
+                    : (owner.matches("(?i)calendar[_\\.-]?display[_\\.-]?name.*") ? "" : owner);
+            syncing = c.getInt(5) != 0;
+        }
+    }
+
+    private static List<Target> targets(Context ctx) {
+        ArrayList<Target> result = new ArrayList<>();
+        String[] projection = { Calendars._ID, Calendars.ACCOUNT_TYPE, Calendars.ACCOUNT_NAME,
+                Calendars.NAME, Calendars.CALENDAR_DISPLAY_NAME, Calendars.SYNC_EVENTS,
+                Calendars.CALENDAR_ACCESS_LEVEL };
+        try (Cursor c = ctx.getContentResolver().query(Calendars.CONTENT_URI, projection, null, null, null)) {
+            if (c == null) throw new IllegalStateException("calendar query");
+            while (c.moveToNext()) {
+                if (ACCOUNT_TYPE.equals(c.getString(1)) || c.getInt(6) < Calendars.CAL_ACCESS_CONTRIBUTOR) continue;
+                result.add(new Target(c));
+            }
+        }
+        return result;
+    }
+
+    static JSONArray list(Context ctx) throws Exception {
+        JSONArray result = new JSONArray();
+        for (Target t : targets(ctx)) {
+            result.put(new JSONObject().put("key", t.key).put("label", t.label)
+                    .put("provider",t.provider).put("accountHint",t.accountHint)
+                    .put("google",t.google).put("syncing",t.syncing));
+        }
+        return result;
+    }
+
+    static long resolve(Context ctx, String key, boolean create) {
+        if ("local".equals(key)) return ensureCalendar(ctx, create);
+        for (Target t : targets(ctx)) {
+            if (key.equals(t.key)) return t.id;
+        }
+        return -1;
+    }
+
+    private static synchronized long ensureCalendar(Context ctx, boolean create) {
+        Account account = create ? ensureAccount(ctx) : new Account(ACCOUNT_NAME, ACCOUNT_TYPE);
         if (account == null) {
             return -1;
         }
@@ -42,17 +109,20 @@ public class CalendarSync {
                     CalendarContract.Calendars.ACCOUNT_NAME + "=? AND "
                             + CalendarContract.Calendars.ACCOUNT_TYPE + "=?",
                     new String[]{account.name, account.type}, null);
-            if (c != null && c.moveToFirst()) {
+            if (c == null) return -1;
+            if (c.moveToFirst()) {
                 return c.getLong(0);
             }
         } catch (Exception e) {
             Log.w(TAG, "query calendar failed", e);
+            return -1;
         } finally {
             if (c != null) {
                 c.close();
             }
         }
 
+        if (!create) return -1;
         Uri calUri = CalendarContract.Calendars.CONTENT_URI.buildUpon()
                 .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
                 .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_NAME, account.name)
